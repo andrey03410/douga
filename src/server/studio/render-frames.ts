@@ -10,9 +10,10 @@ import { verifyTypographyFonts } from "./typography-fonts";
 import { StudioError } from "./errors";
 import { studioJobLimits } from "./job-types";
 import type { StudioFrozenRevision } from "./types";
+import { isRemoteFile, remoteFileUrl } from "@/server/hibiki/files";
 
 /** Prepares exactly the same sources and typography for all render surfaces. */
-export async function prepareStudioRender(request: { directory: string; engineId: string; frozen: StudioFrozenRevision; browserExecutable?: string }) {
+export async function prepareStudioRender(request: { directory: string; engineId: string; frozen: StudioFrozenRevision; browserExecutable?: string; hibikiSubject?: string }) {
   const { frozen } = request;
   const directory = absPath(request.directory), serveUrl = path.join(directory, "serve");
   await mkdir(directory, { recursive: true });
@@ -21,6 +22,12 @@ export async function prepareStudioRender(request: { directory: string; engineId
   await mkdir(publicDir, { recursive: true });
   const sources = new Map<string, string>();
   for (const [key, file] of Object.entries(frozen.files)) {
+    if (isRemoteFile(file)) {
+      // Task 39: Remotion reads Hibiki by signed URL into its temporary media cache.
+      if (!request.hibikiSubject) throw new StudioError("HIBIKI_UNAVAILABLE");
+      sources.set(frozen.manifest[key].src, remoteFileUrl(request.hibikiSubject, file));
+      continue;
+    }
     for (const [sourcePath, digest, src] of [
       [file.path, file.hash, frozen.manifest[key].src],
       [file.posterPath, file.posterHash, frozen.manifest[key].posterSrc],
@@ -62,7 +69,7 @@ export async function prepareStudioRender(request: { directory: string; engineId
   return { directory, serveUrl, publicDir, plan, inputProps, browserExecutable, composition };
 }
 
-export async function renderStudioFrames(request: { directory: string; engineId: string; frozen: StudioFrozenRevision; frames: number[]; scale?: number; rasterizer?: "swangle"; browserExecutable?: string }) {
+export async function renderStudioFrames(request: { directory: string; engineId: string; frozen: StudioFrozenRevision; frames: number[]; scale?: number; rasterizer?: "swangle"; browserExecutable?: string; hibikiSubject?: string }) {
   if (!request.frames.length || request.frames.length > 64 || request.frames.some(f => !Number.isInteger(f) || f < 0 || f >= request.frozen.plan.durationInFrames)) throw new StudioError("FRAME_RANGE_INVALID");
   const prepared = await prepareStudioRender(request);
   const browser = await openBrowser("chrome", { browserExecutable: prepared.browserExecutable, logLevel: "error",

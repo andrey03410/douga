@@ -141,6 +141,8 @@ export async function usageSummary(userId: string): Promise<UsageSummary> {
         >;
       };
       for (const file of Object.values(assets.files)) {
+        // Task 39: Hibiki files are not stored in Douga.
+        if ((file as { remote?: unknown }).remote) continue;
         studioFiles.set(file.path, file.bytes);
         if (file.posterPath)
           studioFiles.set(file.posterPath, file.posterBytes ?? 0);

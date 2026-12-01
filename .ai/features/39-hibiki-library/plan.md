@@ -18,7 +18,7 @@
   `content-assets.ts` (`hibiki:<id>[:role]`), `refs.ts` (check/update). Тесты с поддельным
   Hibiki (http-сервер с Range): манифест без копии, диагностика missing/replaced/unavailable,
   короткая форма, обновление ссылок.
-- [ ] **4. Удалённые файлы снимка.** `StudioFile.remote`, заморозка, `StudioSnapshot.bytes`,
+- [x] **4. Удалённые файлы снимка.** `StudioFile.remote`, заморозка, `StudioSnapshot.bytes`,
   рендер (`render-frames.ts`, `StudioVideo` http в static), раскадровка, интерактив,
   `/api/studio/media`, `/watch`, экспорт .html без кеша, анализ по ссылке.
   Тесты: заморозка не создаёт файлов, публичная отдача проксирует Range, экспорт не пишет

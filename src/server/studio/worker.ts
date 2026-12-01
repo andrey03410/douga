@@ -1,4 +1,6 @@
 import { requireHeavy } from "@/server/kaname";
+import { isRemoteFile } from "@/server/hibiki/files";
+import { hibikiSubject as hibikiSubjectFor } from "@/server/hibiki/client";
 import "server-only";
 import { frozenWithMatchData } from "./match-data";
 import { randomUUID } from "node:crypto";
@@ -116,6 +118,7 @@ export async function heartbeatStudioJob(
   });
 }
 const terminalErrors = new Set([
+  "HIBIKI_DISABLED",
   "FORBIDDEN",
   "NOT_FOUND",
   "SNAPSHOT_HASH_MISMATCH",
@@ -199,6 +202,8 @@ export async function runStudioWorkerOnce(
       }
       if (!(await heartbeatStudioJob(job.id, token)))
         throw new StudioError("LEASE_LOST");
+      const remote = [frozen, inspection?.compareFrozen].some((f) => f && Object.values(f.files).some(isRemoteFile));
+      const hibikiSubject = remote ? await hibikiSubjectFor(job.userId) : undefined;
       result = await runStudioChild<StudioJobResult>(
         {
           operation: "render",
@@ -208,6 +213,7 @@ export async function runStudioWorkerOnce(
           engineId: job.engineId,
           frozen,
           inspection: Boolean(inspection),
+          ...(hibikiSubject ? { hibikiSubject } : {}),
           ...(inspection?.compareFrozen ? { compareFrozen: inspection.compareFrozen } : {}),
           input: inspection?.render ?? input as StartStudioJobInput,
         },

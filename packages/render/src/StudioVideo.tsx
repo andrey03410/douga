@@ -59,8 +59,9 @@ export interface StudioVideoProps {
   assetMode?: "url" | "static";
 }
 type AssetMode = NonNullable<StudioVideoProps["assetMode"]>;
-const resolveAsset = (src: string, mode: AssetMode) =>
-  mode === "static" ? staticFile(src) : src;
+/** Task 39: an absolute http(s) source (signed Hibiki URL) is fetched as is, never from publicDir. */
+export const resolveAsset = (src: string, mode: AssetMode) =>
+  mode === "static" && !/^https?:\/\//i.test(src) ? staticFile(src) : src;
 const FONT = '"Arial", "Helvetica Neue", sans-serif';
 const GOLD = "#ffd166";
 

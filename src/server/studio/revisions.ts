@@ -21,6 +21,7 @@ import { parseVideoDocument, type VideoDocument } from "@douga/video";
 import { reconcileSource } from "./sources";
 import { StudioError } from "./errors";
 import { verifyTypographyFonts } from "./typography-fonts";
+import { isRemoteFile, localBytes } from "@/server/hibiki/files";
 import {
   freezeStudioProjectSchema,
   type FreezeStudioProjectInput,
@@ -123,6 +124,8 @@ export async function freezeStudioProject(
         }
       : JSON.parse(revision!.assetsJson!);
     for (const file of Object.values(assets.files)) {
+      // Hibiki files: the hash is pinned in the binding and equals Hibiki's ETag.
+      if (isRemoteFile(file)) continue;
       if ((await fileHash(await safeFile(file.path))) !== file.hash)
         throw new StudioError("SNAPSHOT_HASH_MISMATCH");
       if (
@@ -207,10 +210,7 @@ export async function freezeStudioProject(
           projectId: id,
           revisionId: saved!.id,
           payloadJson: JSON.stringify(frozen),
-          bytes: Object.values({ ...frozen.files, ...frozen.fontFiles }).reduce(
-            (n, f) => n + f.bytes + (f.posterBytes ?? 0),
-            0,
-          ),
+          bytes: localBytes(Object.values({ ...frozen.files, ...frozen.fontFiles })),
         },
       });
       await receipt(db, userId, input.idempotencyKey, request, frozen);
@@ -289,7 +289,7 @@ export async function deleteStudioRevision(
       "files" | "fontFiles"
     >;
     for (const dir of new Set(
-      Object.values({ ...assets.files, ...assets.fontFiles }).map((f) => path.dirname(f.path)),
+      Object.values({ ...assets.files, ...assets.fontFiles }).filter((f) => !isRemoteFile(f)).map((f) => path.dirname(f.path)),
     ))
       if (dir.startsWith(`studio/${row.userId}/${id}/versions/`))
         await cleanupDirectory(dir);
