@@ -5,6 +5,7 @@ import {
   getStudioProject,
   studioProjectMetadata,
   StudioError,
+  validateStudioProject,
 } from "@/server/studio";
 import { StudioWorkspace } from "../StudioWorkspace";
 import { StudioSetup } from "../Setup";
@@ -20,6 +21,8 @@ export default async function StudioPage({
   if (!user) redirect("/login");
   let metadata;
   try {
+    // Task 39 (P04): links deleted or restored in Hibiki show up in the validation on open.
+    if (hibikiEnabled()) await validateStudioProject(user.id, params.id);
     metadata = studioProjectMetadata(
       await getStudioProject(user.id, params.id),
     );

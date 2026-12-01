@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { StudioError } from "@/server/studio/errors";
 import { owned } from "@/server/studio/shared";
-import { rebindStudioDraft, refreshStudioDraftValidation, view } from "@/server/studio/projects";
+import { getStudioProject, rebindStudioDraft, refreshStudioDraftValidation, view } from "@/server/studio/projects";
 import type { StudioProjectView } from "@/server/studio/types";
 import { collectVideoAssetUses, videoDocumentSchema, type VideoAssetUse } from "@douga/video";
 import { hibikiEnabled } from "./config";
@@ -65,6 +65,26 @@ async function states(userId: string, entries: [string, HibikiBinding][]): Promi
   }
 }
 
+const keysWith = (project: StudioProjectView, code: string) =>
+  [...new Set(project.validation.diagnostics.filter((d) => d.code === code && d.path?.startsWith("bindings.")).map((d) => d.path!.slice(9)))].sort().join("\n");
+
+/** Saved diagnostics disagree with what Hibiki answers now. */
+function staleValidation(project: StudioProjectView, entries: [string, HibikiBinding][], answer: RefState[]) {
+  if (project.validation.diagnostics.some((d) => d.code === "HIBIKI_UNAVAILABLE" || d.code === "HIBIKI_DISABLED")) return true;
+  const now = (status: RefState["status"]) => [...new Set(entries.filter((_, i) => answer[i].status === status).map(([key]) => key))].sort().join("\n");
+  return keysWith(project, "HIBIKI_SOURCE_MISSING") !== now("missing") || keysWith(project, "HIBIKI_SOURCE_REPLACED") !== now("replaced");
+}
+
+/**
+ * Explicit validation (MCP `video_project_validate`, the studio page): Hibiki links are
+ * checked first, so a source deleted or restored in Hibiki shows up. Hibiki unreachable
+ * keeps the saved validation.
+ */
+export async function validateStudioProject(userId: string, projectId: string) {
+  if (hibikiEnabled()) await checkStudioHibikiRefs(userId, projectId).catch(() => undefined);
+  return (await getStudioProject(userId, projectId)).validation;
+}
+
 /** State of every Hibiki link of the editable document (draft, else head). */
 export async function checkStudioHibikiRefs(userId: string, projectId: string) {
   const project = await view(await owned(userId, projectId));
@@ -75,9 +95,9 @@ export async function checkStudioHibikiRefs(userId: string, projectId: string) {
   // Pending use marks are resent in the background: the check never waits for them.
   kickHibikiUsesFlush(userId);
   const answer = entries.length ? await states(userId, entries) : [];
-  // Hibiki answered: diagnostics saved during an outage are stale, re-evaluate them.
-  const stale = project.validation.diagnostics.some((d) => d.code === "HIBIKI_UNAVAILABLE" || d.code === "HIBIKI_DISABLED");
-  const refreshed = typeof answer !== "string" && entries.length > 0 && stale;
+  // Hibiki answered: diagnostics saved during an outage, or before a record was deleted,
+  // replaced or restored, no longer match it — re-evaluate them.
+  const refreshed = typeof answer !== "string" && entries.length > 0 && staleValidation(project, entries, answer);
   if (refreshed) await refreshStudioDraftValidation(userId, projectId);
   const refs: HibikiRefView[] = entries.map(([key, binding], index) => {
     const base = {

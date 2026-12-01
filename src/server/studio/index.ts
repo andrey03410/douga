@@ -61,3 +61,4 @@ export {
 } from "./interactive";
 
 export * from "./authoring-schema";
+export { validateStudioProject } from "@/server/hibiki/project-refs";

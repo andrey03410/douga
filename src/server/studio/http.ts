@@ -28,6 +28,7 @@ export function studioHttpError(error: unknown): Response {
     const code = error.code;
     const status = code === "KANAME_UNAVAILABLE" || code === "HIBIKI_UNAVAILABLE" ? 503 :
       code === "HIBIKI_DISABLED" ? 404 :
+      code === "HIBIKI_SOURCE_MISSING" ? 422 :
       code === "FORBIDDEN"
         ? 403
         : /NOT_FOUND$/.test(code)

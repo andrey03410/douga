@@ -921,10 +921,9 @@ export function registerStudioTools(server: McpServer, actor: Actor): void {
   );
   register(
     "video_project_validate",
-    "Explicit structured current draft/head diagnostics using shared service validation.",
+    "Explicit structured current draft/head diagnostics using shared service validation. Hibiki links are re-checked first (a source deleted in Hibiki → HIBIKI_SOURCE_MISSING).",
     project,
-    async ({ projectId }) =>
-      (await studio.getStudioProject(uid, projectId)).validation,
+    async ({ projectId }) => studio.validateStudioProject(uid, projectId),
     true,
   );
   register(

@@ -297,7 +297,7 @@ export async function resolveHibikiAssets(
   for (const [index, [key, binding]] of entries.entries()) {
     const state = states[index];
     if (state.status === "missing") {
-      fail(key, "HIBIKI_SOURCE_MISSING", `Источник удалён в Hibiki${state.item ? `: «${state.item.title}»` : ""}. Замените или уберите медиа.`);
+      fail(key, "HIBIKI_SOURCE_MISSING", `Источник «${key}» удалён в Hibiki${state.item ? `: «${state.item.title}»` : ""}. Замените или уберите медиа.`);
       continue;
     }
     const url = signedFileUrl(result.subject!, binding.fileId, binding.stream);
@@ -307,7 +307,7 @@ export async function resolveHibikiAssets(
         pinned = await probePinned(url, binding);
       } catch (error) {
         const code = error instanceof StudioError ? error.code : "HIBIKI_UNAVAILABLE";
-        fail(key, code, code === "HIBIKI_SOURCE_MISSING" ? "Источник удалён в Hibiki." : "Нет доступа к файлу Hibiki.");
+        fail(key, code, code === "HIBIKI_SOURCE_MISSING" ? `Источник «${key}» удалён в Hibiki.` : `Нет доступа к файлу Hibiki «${key}».`);
         continue;
       }
     }
