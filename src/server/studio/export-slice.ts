@@ -88,9 +88,16 @@ function ffmpeg(args: string[]) {
   });
 }
 
-function fileFor(files: Record<string, StudioFile>, digest: string) {
-  return Object.values(files).find((file) => file.hash === digest) ?? null;
+/**
+ * The ledger entry for a slice's bytes. Task 39: the same Hibiki file can be listed whole
+ * and as a video-only stream of a visual track; the whole file serves both (as on /watch),
+ * and an audio slice must never be cut from a video-only stream.
+ */
+export function exportSourceFor(files: Record<string, StudioFile>, digest: string) {
+  const matches = Object.values(files).filter((file) => file.hash === digest);
+  return matches.find((file) => file.remote?.stream === undefined) ?? matches[0] ?? null;
 }
+const fileFor = exportSourceFor;
 
 /** Test seam. While set, an export transaction waits here after taking the quota lock. */
 export const exportCommitGate: { wait: null | (() => Promise<void>) } = {
