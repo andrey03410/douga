@@ -23,7 +23,7 @@ export function registerStoryboardTools(server: McpServer, actor: Actor) {
         ...(error instanceof StudioError ? { diagnostics: error.diagnostics } : {}) } }), isError: true }; }
     });
   }
-  register("video_content_set", "Fill a supported preset with participants (owned asset IDs), picker rounds or authored board actions. Canonical document is built for you. CAS, explicit merge/replace; no commit.",
+  register("video_content_set", "Fill a supported preset with participants (owned pool asset IDs or hibiki:<itemId>[:visual|:sound] when Hibiki is configured), picker rounds or authored board actions. Canonical document is built for you. CAS, explicit merge/replace; no commit.",
     setStudioContentSchema.extend({ projectId }), async ({ projectId, ...input }) => {
       const project = await setStudioContent(actor.userId, projectId, input);
       return response({ ...studioProjectMetadata(project), missingInputs: project.missingInputs,
