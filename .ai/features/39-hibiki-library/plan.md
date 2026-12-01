@@ -23,7 +23,7 @@
   `/api/studio/media`, `/watch`, экспорт .html без кеша, анализ по ссылке.
   Тесты: заморозка не создаёт файлов, публичная отдача проксирует Range, экспорт не пишет
   `StudioExportCache` для удалённых срезов.
-- [ ] **5. Прокси.** `/api/hibiki/files/:fileId`, `/api/hibiki/items/:id/artwork`.
+- [x] **5. Прокси.** `/api/hibiki/files/:fileId`, `/api/hibiki/items/:id/artwork`.
   Тесты: Range/HEAD/304 проходят, чужой пользователь без subject — 403.
 - [ ] **6. Учёт использования.** `HibikiUseSync` (schema), `uses.ts`, вызовы из
   сохранения/коммита/публикации/снятия/удаления. Тесты: набор и состояние, повтор после сбоя.
