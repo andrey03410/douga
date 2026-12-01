@@ -2,6 +2,15 @@
 
 Пул медиа (`Art`) — личная библиотека пользователя Douga: картинки, видео и аудио. Ими пользуются документы студии и турниры — как обложками треков и постерами сегментов. Сюда ведут все пути импорта: файл, буфер обмена, ссылка (картинка сохраняется сразу, видео и аудио скачивает yt-dlp), Shikimori и локальный диск через MCP. На сайте импорт живёт в кабинете.
 
+
+## Медиатека Hibiki — второй источник (задача 39)
+
+- Студия берёт медиа и из пула Douga, и из медиатеки [Hibiki](https://github.com/andrey03410/hibiki) того же участника — **по ссылке, без копий**. Пул остаётся как был; файлы Hibiki не попадают ни в `Art`, ни в `storage/`, ни в квоту пула.
+- Клиент — [`src/server/hibiki/`](../../src/server/hibiki/): `config.ts` (включение по `HIBIKI_URL` + `HIBIKI_SERVICE_TOKEN`; без Kaname ещё нужен `HIBIKI_LOCAL_LOGIN`), `client.ts` (JSON `/internal/consumer/v1` с `Authorization: Bearer` и `X-Kaname-Subject`, таймаут 5 с, сбой → `HIBIKI_UNAVAILABLE`), `sign.ts` (подписанная ссылка на файл: HMAC-SHA256 ключом сервиса над `c\ns\npath\ne`, base64url, срок 6 ч), `schemas.ts` (копия DTO из контракта Hibiki 31). Контракт — `hibiki/.ai/features/31-service-library-access/contract.md`.
+- Личность в Hibiki: `KanameIdentity.subject` участника; без Kaname все аккаунты установки ходят как `HIBIKI_LOCAL_LOGIN`.
+- Прокси для браузера — [`api/hibiki/files/[fileId]`](../../src/app/api/hibiki/files/[fileId]/route.ts) (`?stream=N` — видео-только поток видеоряда) и [`api/hibiki/items/[itemId]/artwork`](../../src/app/api/hibiki/items/[itemId]/artwork/route.ts) (`?size=thumb|cover`). Сессия Douga → подписанная ссылка от имени участника; `Range`/`If-None-Match` уходят в Hibiki, назад — статус, `content-range/length/type`, `etag`, `accept-ranges`, тело потоком, `cache-control: private, no-store`. Сервер — `src/server/hibiki/proxy.ts` (`proxyHibikiFile`, `proxyHibikiArtwork`); его же используют `/watch` и интерактив с subject владельца публикации. Нет subject (Kaname без личности) — 403, интеграция выключена — 404.
+- На сайте: панель «Медиа» студии, переключатель «Пул · Hibiki» ([`HibikiMediaPanel.tsx`](../../src/app/studio/HibikiMediaPanel.tsx)).
+
 ## Где код
 
 - [`src/server/arts.ts`](../../src/server/arts.ts) — сервис пула: `listArts` (поиск по `label`, `kind`, курсор), `createArt` (из буфера), `createArtFromFile` (**перемещает** файл), `renameArt`, `deleteArt`, `deleteArts` (`MAX_BULK_DELETE = 200`), `poolUsageBytes`, `preparePoolArtFromFile` (импорт Studio). `ART_INCLUDE` считает `studioReferences`, `trackCovers`, `segmentPosters`

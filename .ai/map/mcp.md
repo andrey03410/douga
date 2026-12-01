@@ -1,5 +1,13 @@
 # MCP-сервер
 
+
+## Медиатека Hibiki (задача 39)
+
+- Инструменты [`hibiki-tools.ts`](../../src/mcp/hibiki-tools.ts) регистрируются **только при включённой интеграции** (`HIBIKI_URL` + `HIBIKI_SERVICE_TOKEN`, без Kaname ещё `HIBIKI_LOCAL_LOGIN`): `hibiki_search` (фильтры Hibiki: `query`, `kind`, `tagIds`+`tagMode`, `tagId` — поддерево, `performanceFilter`, `needsClassification`, `sort`, `cursor`, `limit ≤ 200`), `hibiki_items {ids ≤ 200}`, `hibiki_tags`, `hibiki_playlists`, `hibiki_playlist_items {playlistId, offset, limit}`, `hibiki_refs_check {projectId}`, `hibiki_refs_update {projectId, keys?, expectedVersion?}`. Записи отдаются компактно с `refs.sound`/`refs.visual` — готовыми `hibiki:<id>:sound|:visual`.
+- `video_content_set` принимает `hibiki:<itemId>[:visual|:sound]` в полях медиа; `video_draft_patch/replace` — сырые `{kind:"hibiki", …}`.
+- Инструкция инициализации дописывает строку о Hibiki только при включённой интеграции (`HIBIKI_INSTRUCTIONS`); `MCP_TOOL_NAMES` (72) и лимит 3 КБ относятся к базовому тексту без неё.
+- Проверка: `npx vitest run src/integration/hibiki-mcp.integration.test.ts` — настоящий MCP-клиент (in-memory) на поддельной Hibiki (`src/test/fake-hibiki.ts`).
+
 ## Интерактив для asobiba и HTTP (задача 34)
 
 - Инструменты: `video_project_copy` (копия готового ролика под игру), `video_interactive_recipe_list`,

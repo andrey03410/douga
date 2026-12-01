@@ -418,6 +418,26 @@ npm run mcp
 Права и квоты берутся из роли этого аккаунта (импорт требует роль с
 `media:upload`; размер пула ограничен квотой роли).
 
+### Медиатека Hibiki (необязательно)
+
+Студия может брать музыку и видео из медиатеки [Hibiki](https://github.com/andrey03410/hibiki)
+того же участника — по ссылке, без копирования в Douga. Пул Douga при этом работает как раньше.
+
+```bash
+# .env Douga (и для сайта, и для npm run mcp, и для studio:worker)
+HIBIKI_URL="http://localhost:8790"          # внутренний адрес Hibiki
+HIBIKI_SERVICE_TOKEN="…"                    # = CONSUMER_DOUGA_TOKEN в .env Hibiki
+HIBIKI_LOCAL_LOGIN="andrey"                 # только без Kaname: логин в Hibiki
+# HIBIKI_PUBLIC_URL="https://hibiki.example" # ссылка на сайт Hibiki в панели
+```
+
+Без `HIBIKI_URL` и `HIBIKI_SERVICE_TOKEN` интеграция выключена: нет вкладки «Hibiki»
+в панели «Медиа» и инструментов `hibiki_*`, привязка `{kind:"hibiki"}` даёт `HIBIKI_DISABLED`.
+С Kaname участник определяется по его subject, `HIBIKI_LOCAL_LOGIN` не нужен.
+В `video_content_set` записи передаются как `hibiki:<id>` (роль по полю) или
+`hibiki:<id>:visual|:sound`; состояние ссылок — `hibiki_refs_check`, обновление
+заменённых источников — `hibiki_refs_update`.
+
 ### Подключение из Claude Desktop / Claude Code
 
 В конфиге MCP-клиента (например `claude_desktop_config.json`):

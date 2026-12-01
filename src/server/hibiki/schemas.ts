@@ -65,7 +65,8 @@ export const searchResultSchema = z.object({ items: z.array(consumerItemSchema),
 export const itemsResultSchema = z.object({ items: z.array(consumerItemSchema), missing: z.array(z.string()) });
 export const tagsResultSchema = z.object({ tags: z.array(consumerTagSchema) });
 export const playlistsResultSchema = z.object({
-  playlists: z.array(z.object({ id: z.string(), title: z.string(), trackCount: z.number(), manual: z.boolean() })),
+  // trackCount is null when the playlist rules cannot be evaluated (contract clarification).
+  playlists: z.array(z.object({ id: z.string(), title: z.string(), trackCount: z.number().nullable(), manual: z.boolean() })),
 });
 export const playlistItemsResultSchema = z.object({
   playlist: z.object({ id: z.string(), title: z.string() }),

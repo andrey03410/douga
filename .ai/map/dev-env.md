@@ -12,6 +12,13 @@ actual/HTML reports/frozen inputs — только storage/verification/32-story
 
 Карточка о том, как поднять Douga локально, где лежат база и файлы и чем проверять изменения. Сайт (`next dev`), очередь SDK (`studio:worker`) и MCP-сервер (`mcp`) — это отдельные процессы. Все три работают с одной SQLite-базой `prisma/dev.db` и одним каталогом `storage/`.
 
+
+## Hibiki локально (задача 39)
+
+- Переменные: `HIBIKI_URL` (внутренний адрес, локально `http://localhost:8790`), `HIBIKI_SERVICE_TOKEN` (= `CONSUMER_DOUGA_TOKEN` в `.env` Hibiki, ≥ 32 символов), `HIBIKI_PUBLIC_URL` (необязательно, ссылка «Открыть медиатеку Hibiki»), `HIBIKI_LOCAL_LOGIN` (только без Kaname — логин Hibiki). Без URL или ключа интеграция выключена целиком. `.env` читают сайт, `npm run mcp` и `studio:worker` — все три нуждаются в них.
+- Тесты не требуют настоящей Hibiki: `src/test/fake-hibiki.ts` — http-сервер на свободном порту с маршрутами контракта, проверкой подписи и Range; `src/test/hibiki-fixture.ts` — медиа (ffmpeg) и библиотека. Набор: `npx vitest run src/server/hibiki src/integration/studio-hibiki.integration.test.ts src/integration/studio-hibiki-snapshots.integration.test.ts src/integration/hibiki-uses.integration.test.ts src/integration/hibiki-mcp.integration.test.ts src/integration/hibiki-http.integration.test.ts packages/video/src/hibiki-binding.test.ts packages/render/src/asset-src.test.ts`.
+- Таблица `HibikiUseSync` появилась в схеме: после `git pull` выполните `npm run db:push`.
+
 ## Авторинг и проверка композиций (задача 35)
 
 На `/studio/new` и в MCP сначала выбирают тип top/picker/tier-list, затем состав,
@@ -81,6 +88,7 @@ accept с этим фильтром требует всю новую когор�
   - `SHIKIMORI_USER_AGENT`;
   - `SHIKIMORI_RETRY_MS` — тестовый хук, сокращает паузы между повторами.
 - MCP: `MCP_ACTOR_EMAIL` ([mcp.md](mcp.md)), `MCP_LOCAL_MEDIA_DIRS` (папки через `:`, `~/` поддерживается; если пусто, доступа к диску нет) и `DOUGA_PUBLIC_URL` — база ссылки `/watch/…`, которую возвращает `video_publish`, и адреса манифеста интерактивного снимка (`/api/interactive/<token>/manifest`).
+- Hibiki: `HIBIKI_URL`, `HIBIKI_SERVICE_TOKEN`, `HIBIKI_PUBLIC_URL`, `HIBIKI_LOCAL_LOGIN` — см. «Hibiki локально» выше.
 - Как читается `.env`: Next загружает его сам, `studio:worker` и `mcp` — через флаг `--env-file-if-exists`. Явно переданные переменные окружения важнее. Скрипты `scripts/e2e-*.mjs` берут адрес сервера из `BASE`.
 
 ## Данные

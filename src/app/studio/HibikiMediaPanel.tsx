@@ -105,7 +105,16 @@ export function HibikiMediaPanel({
             <li key={item.id} className="hibiki-item">
               <div className="hibiki-row">
                 {item.artworkUrl ? (
-                  <img className="hibiki-art" src={item.artworkUrl} alt="" loading="lazy" />
+                  <img
+                    className="hibiki-art"
+                    src={item.artworkUrl}
+                    alt=""
+                    loading="lazy"
+                    // Hibiki answers 404 artwork_not_found when the file has no cover.
+                    onError={(e) => {
+                      e.currentTarget.style.visibility = "hidden";
+                    }}
+                  />
                 ) : (
                   <span className="hibiki-art" aria-hidden="true" />
                 )}

@@ -31,7 +31,7 @@
   поддельном Hibiki — поиск, проверка, обновление ссылок, `video_content_set` с `hibiki:`.
 - [x] **8. UI.** Вкладка «Hibiki» и блок ссылок в панели «Медиа», маршруты студии.
   Готово: браузер десктоп + 375 px.
-- [ ] **9. Знания.** Карточки `media`, `studio-sdk`, `render`, `mcp`, `dev-env`; README env.
+- [x] **9. Знания.** Карточки `media`, `studio-sdk`, `render`, `mcp`, `dev-env`; README env.
 
 ## Живые проверки
 
