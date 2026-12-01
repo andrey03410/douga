@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { StudioError } from "@/server/studio/errors";
 import { owned } from "@/server/studio/shared";
-import { rebindStudioDraft, view } from "@/server/studio/projects";
+import { rebindStudioDraft, refreshStudioDraftValidation, view } from "@/server/studio/projects";
 import type { StudioProjectView } from "@/server/studio/types";
 import { collectVideoAssetUses, videoDocumentSchema, type VideoAssetUse } from "@douga/video";
 import { hibikiEnabled } from "./config";
@@ -75,6 +75,10 @@ export async function checkStudioHibikiRefs(userId: string, projectId: string) {
   // Pending use marks are resent in the background: the check never waits for them.
   kickHibikiUsesFlush(userId);
   const answer = entries.length ? await states(userId, entries) : [];
+  // Hibiki answered: diagnostics saved during an outage are stale, re-evaluate them.
+  const stale = project.validation.diagnostics.some((d) => d.code === "HIBIKI_UNAVAILABLE" || d.code === "HIBIKI_DISABLED");
+  const refreshed = typeof answer !== "string" && entries.length > 0 && stale;
+  if (refreshed) await refreshStudioDraftValidation(userId, projectId);
   const refs: HibikiRefView[] = entries.map(([key, binding], index) => {
     const base = {
       key,
@@ -105,7 +109,8 @@ export async function checkStudioHibikiRefs(userId: string, projectId: string) {
   return {
     enabled: hibikiEnabled(),
     projectId,
-    version: project.version,
+    version: refreshed ? (await owned(userId, projectId)).version : project.version,
+    refreshed,
     refs,
     summary: Object.fromEntries(
       (["ok", "replaced", "missing", "unavailable", "disabled"] as const).map((s) => [s, refs.filter((r) => r.status === s).length]),

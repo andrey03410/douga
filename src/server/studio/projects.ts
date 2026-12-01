@@ -578,6 +578,30 @@ export async function rebindStudioDraft(
     return { document };
   }, { reconcile: false });
 }
+/**
+ * Task 39: re-evaluate the saved draft text in place when only the outside world changed
+ * (Hibiki is reachable again). Same text and version; a concurrent edit wins.
+ * Without a draft the head document is written as a draft once.
+ */
+export async function refreshStudioDraftValidation(userId: string, id: string) {
+  const row = await owned(userId, id);
+  if (row.draftText === null) {
+    const current = await view(row);
+    await writeDraft(userId, id, { expectedVersion: row.version }, requestHash(`refresh:${id}`, { version: row.version }),
+      () => ({ document: current.document }), { reconcile: false });
+    return;
+  }
+  const result = await evaluate(userId, parseDraft(row.draftText));
+  await prisma.studioProject.updateMany({
+    where: { id, version: row.version, draftText: row.draftText },
+    data: {
+      draftValidationJson: JSON.stringify(result.validation),
+      ...(result.validation.ready
+        ? { previewJson: JSON.stringify(result.plan), previewVersion: row.version, previewRevision: null }
+        : {}),
+    },
+  });
+}
 function editableDocument(current: StudioProjectView) {
   const parsed = videoDocumentSchema.safeParse(
     current.draft ? current.draft.document : current.document,

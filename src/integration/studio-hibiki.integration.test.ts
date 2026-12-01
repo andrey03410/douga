@@ -213,3 +213,22 @@ describe("updating replaced links keeps the role the document uses", () => {
     }
   });
 });
+
+describe("validation after a Hibiki outage", () => {
+  it("a successful links check clears stale HIBIKI_UNAVAILABLE from the saved validation", async () => {
+    const created = await topProject();
+    let project: studio.StudioProjectView = await studio.setStudioContent(owner, created.id, {
+      expectedVersion: created.version,
+      content: { kind: "top", mode: "merge", participants: [{ id: "p1", label: "x", rank: 1, audioAssetId: "hibiki:plain" }] },
+    });
+    fake.mode = "down";
+    project = await resave(project);
+    expect(codes(project)).toContain("error:HIBIKI_UNAVAILABLE");
+    fake.mode = "ok";
+    const checked = await checkStudioHibikiRefs(owner, project.id);
+    expect(checked.summary.ok).toBe(1);
+    project = await studio.getStudioProject(owner, project.id);
+    expect(codes(project)).not.toContain("error:HIBIKI_UNAVAILABLE");
+    expect(project.validation.ready).toBe(true);
+  });
+});
