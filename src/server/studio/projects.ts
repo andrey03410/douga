@@ -19,6 +19,7 @@ import {
   applyVideoPreset,
   PresetIncompatibleError,
   createVideoDocument,
+  type AssetBinding,
   type VideoDocument,
 } from "@douga/video";
 import {
@@ -38,6 +39,7 @@ import {
   runtime,
 } from "./assets";
 import { reconcileSource } from "./sources";
+import { queueHibikiUses } from "@/server/hibiki/uses";
 import { StudioError } from "./errors";
 import { getStudioPreset } from "./queries";
 import {
@@ -410,6 +412,7 @@ async function createFromDocument(
       return value;
     });
     if (saved.id !== id) await cleanupDirectory(`studio/${userId}/${id}`);
+    else queueHibikiUses(userId, id);
     return saved;
   } catch (e) {
     await cleanupDirectory(`studio/${userId}/${id}`);
@@ -540,9 +543,12 @@ export async function applyStudioContentDraft(
   input: { expectedVersion: number; idempotencyKey?: string; content: VideoContentInput },
 ) {
   return writeDraft(userId, id, input, requestHash(`content:${id}`, input), async current => {
-    const { validateStudioContentAssets } = await import("./content-assets");
-    await validateStudioContentAssets(userId, input.content);
-    return { document: buildVideoContent(editableDocument(current), input.content) };
+    const { validateStudioContentAssets, withHibikiLabels } = await import("./content-assets");
+    const binding = await validateStudioContentAssets(userId, input.content);
+    const document = editableDocument(current);
+    const kept = input.content.mode === "merge" ? document.source.participants.map((p) => p.id) : [];
+    const content = withHibikiLabels(input.content, new Set(kept), binding.titles);
+    return { document: buildVideoContent(document, content, { binding }) };
   }, { reconcile: false, requireReady: true });
 }
 /** Internal server adapter. Identity must contain all trusted transform inputs. */
@@ -555,6 +561,46 @@ export async function transformStudioDraft(
   return writeDraft(userId, id, input, requestHash(`transform:${id}`, input), current => ({
     document: parseVideoDocument(transform(editableDocument(current))),
   }), { reconcile: false, preserveBefore: true });
+}
+/** Task 39: replace exact bindings of the editable document (Hibiki "Обновить"). */
+export async function rebindStudioDraft(
+  userId: string,
+  id: string,
+  input: { expectedVersion: number; idempotencyKey?: string },
+  bindings: Record<string, AssetBinding>,
+) {
+  return writeDraft(userId, id, input, requestHash(`rebind:${id}`, { ...input, bindings }), current => {
+    const document = editableDocument(current);
+    for (const [key, binding] of Object.entries(bindings)) {
+      if (!document.bindings[key]) throw new StudioError("NOT_FOUND");
+      document.bindings[key] = binding;
+    }
+    return { document };
+  }, { reconcile: false });
+}
+/**
+ * Task 39: re-evaluate the saved draft text in place when only the outside world changed
+ * (Hibiki is reachable again). Same text and version; a concurrent edit wins.
+ * Without a draft the head document is written as a draft once.
+ */
+export async function refreshStudioDraftValidation(userId: string, id: string) {
+  const row = await owned(userId, id);
+  if (row.draftText === null) {
+    const current = await view(row);
+    await writeDraft(userId, id, { expectedVersion: row.version }, requestHash(`refresh:${id}`, { version: row.version }),
+      () => ({ document: current.document }), { reconcile: false });
+    return;
+  }
+  const result = await evaluate(userId, parseDraft(row.draftText));
+  await prisma.studioProject.updateMany({
+    where: { id, version: row.version, draftText: row.draftText },
+    data: {
+      draftValidationJson: JSON.stringify(result.validation),
+      ...(result.validation.ready
+        ? { previewJson: JSON.stringify(result.plan), previewVersion: row.version, previewRevision: null }
+        : {}),
+    },
+  });
 }
 function editableDocument(current: StudioProjectView) {
   const parsed = videoDocumentSchema.safeParse(
@@ -610,7 +656,7 @@ async function writeDraft(
   const result = await evaluate(userId, value);
   if (options.requireReady && !result.validation.ready)
     throw new StudioError("VALIDATION_FAILED", result.validation.diagnostics);
-  return prisma.$transaction(async (db) => {
+  const saved = await prisma.$transaction(async (db) => {
     await owned(userId, id, db);
     const old = await replay<StudioProjectView>(
       db,
@@ -655,6 +701,8 @@ async function writeDraft(
     await receipt(db, userId, input.idempotencyKey, request, saved);
     return saved;
   });
+  queueHibikiUses(userId, id);
+  return saved;
 }
 async function commit(
   userId: string,
@@ -744,6 +792,7 @@ async function commit(
       return saved;
     });
     if (!persisted) await cleanupDirectory(directory);
+    queueHibikiUses(userId, id);
     return saved;
   } catch (e) {
     await cleanupDirectory(directory);
@@ -808,6 +857,7 @@ export async function deleteStudioProject(
   });
   await cleanupDirectory(`studio/${userId}/${id}`);
   await cleanupDirectory(`studio-exports/${userId}/${id}`);
+  queueHibikiUses(userId, id);
   return result;
 }
 export const copyStudioProjectSchema = z

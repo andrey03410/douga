@@ -1,5 +1,6 @@
 "use client";
 import TypographyPanel from "./TypographyPanel";
+import { HibikiMediaPanel } from "./HibikiMediaPanel";
 import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { readLoadedJobWindow } from "./job-feed";
@@ -105,10 +106,13 @@ export function StudioWorkspace({
   initial,
   isAdmin,
   htmlOnly = false,
+  hibiki = false,
 }: {
   initial: Metadata;
   isAdmin: boolean;
   htmlOnly?: boolean;
+  /** Task 39: the Hibiki library is configured as a second media source. */
+  hibiki?: boolean;
 }) {
   const id = initial.id,
     base = `projects/${id}`;
@@ -138,7 +142,8 @@ export function StudioWorkspace({
   const [assets, setAssets] = useState<Page<Asset> | null>(null),
     [assetQuery, setAssetQuery] = useState(""),
     [inspected, setInspected] = useState<Asset | null>(null),
-    [assetInfo, setAssetInfo] = useState<unknown>(null);
+    [assetInfo, setAssetInfo] = useState<unknown>(null),
+    [mediaSource, setMediaSource] = useState<"pool" | "hibiki">("pool");
   const [jobs, setJobs] = useState<Page<StudioJobView>>({
     items: [],
     nextCursor: null,
@@ -949,6 +954,39 @@ export function StudioWorkspace({
               Скрыть медиа
             </button>
           </div>
+          {hibiki ? (
+            <div className="media-source-switch" role="group" aria-label="Источник медиа">
+              <button
+                className={`btn ghost${mediaSource === "pool" ? " active" : ""}`}
+                aria-pressed={mediaSource === "pool"}
+                onClick={() => setMediaSource("pool")}
+              >
+                Пул
+              </button>
+              <button
+                className={`btn ghost${mediaSource === "hibiki" ? " active" : ""}`}
+                aria-pressed={mediaSource === "hibiki"}
+                onClick={() => setMediaSource("hibiki")}
+              >
+                Hibiki
+              </button>
+            </div>
+          ) : null}
+          {hibiki && mediaSource === "hibiki" ? (
+            <HibikiMediaPanel
+              projectId={id}
+              busy={busy}
+              locked={!!buffer?.dirty || !!buffer?.conflict}
+              run={run}
+              onNotice={setNotice}
+              onProjectChanged={() =>
+                void studioRequest<Metadata>(base).then((m) =>
+                  setMeta((old) => (m.version >= old.version ? m : old)),
+                ).catch(() => {})
+              }
+            />
+          ) : (
+          <>
           <a href="/account">Загрузить файлы в личном кабинете →</a>
           <label htmlFor="asset-search">Поиск в пуле</label>
           <input
@@ -1045,6 +1083,8 @@ export function StudioWorkspace({
               </button>
             </div>
           ) : null}
+          </>
+          )}
         </section>
       ) : null}
       <section className="panel">

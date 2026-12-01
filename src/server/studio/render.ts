@@ -27,6 +27,8 @@ export interface RenderAttempt {
   input: StartStudioJobInput | StoryboardRenderInput;
   compareFrozen?: StudioFrozenRevision;
   inspection?: boolean;
+  /** Task 39: Hibiki identity of the job owner, when the revision references Hibiki files. */
+  hibikiSubject?: string;
 }
 /** Complete selected source bytes, unchanged offsets and envelope; no original bindings. */
 export async function renderStudioAttempt(

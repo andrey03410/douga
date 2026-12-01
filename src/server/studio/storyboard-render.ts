@@ -23,7 +23,7 @@ export async function renderStoryboardAttempt(request: RenderAttempt & { input: 
     const frozen = source === 0 ? request.frozen : request.compareFrozen;
     if (!frozen) throw new StudioError("COMPARISON_NOT_FOUND");
     const frames = await renderStudioFrames({ directory: `${request.directory}/source-${source}`,
-      engineId: request.engineId, frozen, frames: needed.map(t => t.frame),
+      engineId: request.engineId, frozen, frames: needed.map(t => t.frame), hibikiSubject: request.hibikiSubject,
       scale: Math.min(1, 720 / Math.max(frozen.plan.width, frozen.plan.height)) });
     for (const frame of frames) rendered.set(`${source}:${frame.frame}`, frame.path);
   }

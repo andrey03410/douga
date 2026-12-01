@@ -20,6 +20,7 @@ import { activeJobStatuses, studioJobLimits, type StudioJobView } from "./job-ty
 import type { StudioFrozenRevision, StudioValidation } from "./types";
 import type { CompiledVideo } from "@douga/video/types";
 import { compareStoryboardDocuments } from "@douga/video/storyboard-diff";
+import { isRemoteFile, localBytes } from "@/server/hibiki/files";
 import type { InspectionJobInput, InspectionOrigin, InspectionSummary, StoryboardRenderInput } from "./storyboard-types";
 
 const key = z.string().min(1).max(4096);
@@ -94,7 +95,9 @@ async function loadInspectionBase(userId: string, projectId: string,
         (reference.trackId && reference.track?.tournament.userId !== userId) ||
         (reference.tournamentId && reference.tournament?.userId !== userId)) throw new StudioError("ASSET_NOT_FOUND");
     for (const [key, file] of Object.entries(assets.files)) {
-      if (assets.manifest[key]?.hash !== file.hash || await fileHash(await safeFile(file.path)) !== file.hash)
+      if (assets.manifest[key]?.hash !== file.hash) throw new StudioError("SNAPSHOT_HASH_MISMATCH");
+      if (isRemoteFile(file)) continue;
+      if (await fileHash(await safeFile(file.path)) !== file.hash)
         throw new StudioError("SNAPSHOT_HASH_MISMATCH");
       if (file.posterPath && await fileHash(await safeFile(file.posterPath)) !== file.posterHash)
         throw new StudioError("SNAPSHOT_HASH_MISMATCH");
@@ -166,6 +169,7 @@ export async function loadPinnedInspectionProject(userId: string, projectId: str
         assets: Object.entries(frozen.manifest).map(([key, asset]) => [key, asset.hash]), fonts: frozen.plan.fonts?.map(font => font.hash) ?? [] })))
       throw new StudioError("SNAPSHOT_HASH_MISMATCH");
     for (const file of Object.values(frozen.files)) {
+      if (isRemoteFile(file)) continue;
       if (await fileHash(await safeFile(file.path)) !== file.hash ||
         file.posterPath && await fileHash(await safeFile(file.posterPath)) !== file.posterHash) throw new StudioError("SNAPSHOT_HASH_MISMATCH");
     }
@@ -193,6 +197,8 @@ async function copyFrozen(frozen: StudioFrozenRevision, directory: string) {
   if (result.plan.fonts?.length && !Object.keys(result.fontFiles ?? {}).length)
     result.fontFiles = await freezeTypographyFonts(result.plan.fonts, `${directory}/typography`);
   for (const file of [...Object.values(result.files), ...Object.values(result.fontFiles ?? {})]) {
+    // Hibiki files stay references: the render reads them by signed URL.
+    if (isRemoteFile(file)) continue;
     for (const part of ["", "poster"] as const) {
       const sourcePath = part ? file.posterPath : file.path;
       const digest = part ? file.posterHash : file.hash;
@@ -305,7 +311,7 @@ export async function enqueueInspection(userId: string, projectId: string,
     const frozen = await copyFrozen(prepared.frozen, `${directory}/inputs`);
     const compareFrozen = options.comparison ? await copyFrozen(options.comparison.frozen, `${directory}/before-inputs`) : undefined;
     const wrapper: InspectionJobInput = { inspectionVersion: 1, frozen, ...(compareFrozen ? { compareFrozen } : {}), origin: prepared.origin, summary, render, cacheKey };
-    if ([...Object.values(frozen.files), ...Object.values(frozen.fontFiles ?? {}), ...Object.values(compareFrozen?.files ?? {}), ...Object.values(compareFrozen?.fontFiles ?? {})].reduce((n, f) => n + f.bytes + (f.posterBytes ?? 0), 0) > studioJobLimits.maxInputBytes) throw new StudioError("INPUT_BUDGET_EXCEEDED");
+    if (localBytes([...Object.values(frozen.files), ...Object.values(frozen.fontFiles ?? {}), ...Object.values(compareFrozen?.files ?? {}), ...Object.values(compareFrozen?.fontFiles ?? {})]) > studioJobLimits.maxInputBytes) throw new StudioError("INPUT_BUDGET_EXCEEDED");
     return await prisma.$transaction(async db => {
       const current = await owned(userId, projectId, db);
       if (options.sourceJobId && (await ownedJob(userId, options.sourceJobId, db)).projectId !== projectId)

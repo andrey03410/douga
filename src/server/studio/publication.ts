@@ -1,6 +1,7 @@
 import { assertRoom } from "@/server/kaname-usage";
 import { freshUser, kanameEnabled } from "@/server/kaname";
 import "server-only";
+import { queueHibikiUses } from "@/server/hibiki/uses";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { StudioError } from "./errors";
@@ -120,7 +121,7 @@ export async function getStudioPublication(
 }
 
 /** Publish the latest saved revision, or move the existing link onto it. */
-export async function publishStudioProject(
+async function publishStudioProjectUnsynced(
   userId: string,
   projectId: string,
   raw: PublishStudioProjectInput = {},
@@ -230,7 +231,7 @@ export async function publishStudioProject(
   }
 }
 
-export async function unpublishStudioProject(
+async function unpublishStudioProjectUnsynced(
   userId: string,
   projectId: string,
   raw: UnpublishStudioProjectInput = {},
@@ -272,4 +273,18 @@ export async function unpublishStudioProject(
     await receipt(db, userId, input.idempotencyKey, request, result, true);
     return result;
   });
+}
+
+/** Task 39: tells Hibiki about the project's records after a successful change. */
+export async function publishStudioProject(userId: string, projectId: string, raw: PublishStudioProjectInput = {}): Promise<StudioPublicationView> {
+  const result = await publishStudioProjectUnsynced(userId, projectId, raw);
+  queueHibikiUses(userId, projectId);
+  return result;
+}
+
+/** Task 39: tells Hibiki about the project's records after a successful change. */
+export async function unpublishStudioProject(userId: string, projectId: string, raw: UnpublishStudioProjectInput = {}): Promise<{ removed: boolean; projectId: string }> {
+  const result = await unpublishStudioProjectUnsynced(userId, projectId, raw);
+  queueHibikiUses(userId, projectId);
+  return result;
 }

@@ -8,9 +8,12 @@ import { listArts } from "@/server/arts";
 import { artDto } from "@/lib/art-dto";
 import * as studio from "./index";
 import { actor, owned } from "./shared";
+import { redactError } from "@/server/hibiki/sign";
 import { safeFile, builtin } from "./assets";
 import { ownedStudioMedia, streamStudioFile } from "./http-media";
 import { isStudioMutationOriginAllowed } from "./http-origin";
+import { searchHibikiPanel } from "@/server/hibiki/panel";
+import { checkStudioHibikiRefs, updateStudioHibikiRefs } from "@/server/hibiki/project-refs";
 const json = (value: unknown, status = 200) =>
   NextResponse.json(value, {
     status,
@@ -23,7 +26,9 @@ export function studioHttpError(error: unknown): Response {
     return json({ error: "MALFORMED_JSON" }, 400);
   if (error instanceof studio.StudioError) {
     const code = error.code;
-    const status = code === "KANAME_UNAVAILABLE" ? 503 :
+    const status = code === "KANAME_UNAVAILABLE" || code === "HIBIKI_UNAVAILABLE" ? 503 :
+      code === "HIBIKI_DISABLED" ? 404 :
+      code === "HIBIKI_SOURCE_MISSING" ? 422 :
       code === "FORBIDDEN"
         ? 403
         : /NOT_FOUND$/.test(code)
@@ -37,7 +42,7 @@ export function studioHttpError(error: unknown): Response {
                 : 400;
     return json({ error: code, diagnostics: error.diagnostics }, status);
   }
-  console.error("Studio HTTP failed", error);
+  console.error("Studio HTTP failed", redactError(error));
   return json({ error: "INTERNAL_ERROR" }, 500);
 }
 const page = (url: URL) => ({
@@ -87,6 +92,12 @@ export async function studioHttp(
         return json(await studio.listStudioRecipeGallery(uid, { ...filters, all: url.searchParams.get("all") === "1" }));
       }
     }
+    if (collection === "hibiki" && id === "search" && read)
+      return json(await searchHibikiPanel(uid, {
+        query: url.searchParams.get("q") ?? "",
+        kind: url.searchParams.get("kind") ?? "",
+        cursor: url.searchParams.get("cursor") ?? undefined,
+      }));
     if (collection === "typography" && id === "preview" && req.method === "POST")
       return json(await studio.previewStudioTypography(uid, await req.json()));
     if (collection === "media" && read)
@@ -121,6 +132,12 @@ export async function studioHttp(
             201,
           );
         }
+      } else if (action === "hibiki" && detail === "refs" && req.method === "POST") {
+        const text = await req.text();
+        const body = text.trim() ? JSON.parse(text) : {};
+        return json(parts[4] === "update"
+          ? await updateStudioHibikiRefs(uid, id, body)
+          : await checkStudioHibikiRefs(uid, id));
       } else if (action === "content" && req.method === "POST") {
         return json(await studio.setStudioContent(uid, id, await req.json()));
       } else if (action === "storyboard" && req.method === "POST") {

@@ -440,3 +440,17 @@ model KanameActiveDay {
   lastActiveAt DateTime
   @@id([userId, day])
 }
+
+/// Hibiki use marks per studio project (Hibiki 31 `PUT …/projects/:id/uses`).
+/// No FK: the row outlives a deleted project until Hibiki has been told.
+/// `pending` rows are retried by the next sync; `sentHash` skips repeats.
+model HibikiUseSync {
+  projectId String @id
+  userId String
+  pending Boolean @default(true)
+  attempts Int @default(0)
+  lastError String?
+  sentHash String?
+  updatedAt DateTime @updatedAt
+  @@index([userId, pending])
+}

@@ -161,10 +161,22 @@ export interface StudioProjectView {
   previewVersion: number | null;
   sourceVersion: string | null;
 }
+/** Task 39: bytes stay in Hibiki; Douga never copies them. */
+export interface StudioRemoteFile {
+  provider: "hibiki";
+  itemId: string;
+  fileId: string;
+  /** Video-only stream of a visual track. */
+  stream?: number;
+  mime: string;
+}
 export interface StudioFile {
+  /** Local storage-relative path, or the label `hibiki/<fileId>[/<stream>]` of a remote file. */
   path: string;
   hash: string;
+  /** Size in its store; remote files count 0 toward Douga quotas. */
   bytes: number;
+  remote?: StudioRemoteFile;
   posterPath?: string;
   posterHash?: string;
   posterBytes?: number;

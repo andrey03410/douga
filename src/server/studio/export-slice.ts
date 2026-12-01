@@ -3,7 +3,8 @@ import "server-only";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
+import os from "node:os";
 import ffmpegPath from "ffmpeg-static";
 import { prisma } from "@/lib/db";
 import { can } from "@/lib/domain/permissions";
@@ -23,12 +24,18 @@ import { studioMimeType } from "./http-media";
 import { studioJobLimits } from "./job-types";
 import { actor, hash, type Db } from "./shared";
 import type { StudioFile } from "./types";
+import { isRemoteFile, remoteFileUrl, remoteSize, type RemoteStudioFile } from "@/server/hibiki/files";
+import { redactError, redactSignedUrls } from "@/server/hibiki/sign";
 
 export interface ExportAsset {
   id: string;
   mime: string;
   relativePath: string;
   bytes: number;
+  /** Task 39: a cut of a Hibiki file in the request's temporary directory. */
+  absolutePath?: string;
+  /** Task 39: a whole Hibiki file, streamed from its signed URL while the export is read. */
+  remoteUrl?: string;
 }
 
 /** Part of every cache key: bump it when the encoder settings below change. */
@@ -77,14 +84,21 @@ function ffmpeg(args: string[]) {
     proc.on("close", (code, signal) => {
       clearTimeout(timer);
       if (code === 0) resolve();
-      else reject(new Error(signal ? `ffmpeg killed by ${signal}` : err || `ffmpeg exited ${code}`));
+      else reject(new Error(signal ? `ffmpeg killed by ${signal}` : redactSignedUrls(err) || `ffmpeg exited ${code}`));
     });
   });
 }
 
-function fileFor(files: Record<string, StudioFile>, digest: string) {
-  return Object.values(files).find((file) => file.hash === digest) ?? null;
+/**
+ * The ledger entry for a slice's bytes. Task 39: the same Hibiki file can be listed whole
+ * and as a video-only stream of a visual track; the whole file serves both (as on /watch),
+ * and an audio slice must never be cut from a video-only stream.
+ */
+export function exportSourceFor(files: Record<string, StudioFile>, digest: string) {
+  const matches = Object.values(files).filter((file) => file.hash === digest);
+  return matches.find((file) => file.remote?.stream === undefined) ?? matches[0] ?? null;
 }
+const fileFor = exportSourceFor;
 
 /** Test seam. While set, an export transaction waits here after taking the quota lock. */
 export const exportCommitGate: { wait: null | (() => Promise<void>) } = {
@@ -167,7 +181,7 @@ async function placeCut(key: string, input: CutInput): Promise<Cut> {
         absPath(partial),
       ]);
     } catch (error) {
-      console.error("Export slice failed", error);
+      console.error("Export slice failed", redactError(error));
       throw new StudioError("EXPORT_SLICE_FAILED");
     }
     const bytes = (await stat(absPath(partial))).size;
@@ -258,9 +272,33 @@ async function pruneCuts(projectId: string, keep: ReadonlySet<string>) {
   await Promise.all(stale.map((row) => rm(absPath(row.relativePath), { force: true })));
 }
 
+/** A whole Hibiki file: its exact size comes from Hibiki (a video-only stream differs from the file). */
+export async function remoteExportAsset(id: string, url: string, file: RemoteStudioFile): Promise<ExportAsset> {
+  const bytes = await remoteSize(url);
+  if (bytes === null) throw new StudioError("ASSET_FILE_MISSING");
+  return { id, mime: file.remote.stream !== undefined ? "video/mp4" : file.remote.mime, relativePath: file.path, bytes, remoteUrl: url };
+}
+
+/** A cut of a Hibiki file: ffmpeg reads the signed URL; the result lives only for this export. */
+export async function remoteExportCut(id: string, url: string, slice: MediaSlice & { role: CutRole }, fps: number, temp: string): Promise<ExportAsset> {
+  const { ext, args } = ENCODE[slice.role];
+  const output = path.join(temp, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}${ext}`);
+  const start = slice.startFrame / fps;
+  const duration = Math.max(0.05, (slice.endFrame - slice.startFrame) / fps);
+  try {
+    await ffmpeg(["-y", "-ss", String(start), "-t", String(duration), "-i", url, ...args, output]);
+  } catch (error) {
+    console.error("Export slice failed", redactError(error));
+    throw new StudioError("EXPORT_SLICE_FAILED");
+  }
+  return { id, mime: studioMimeType(output), relativePath: output, absolutePath: output, bytes: (await stat(output)).size };
+}
+
 /**
  * The files the offline export embeds. Stills and sources used whole are read from
  * the revision itself; only ffmpeg cuts are cached and count against the quota.
+ * Hibiki sources are never cached: they are cut into a temporary directory
+ * or streamed whole, and the directory is removed on `release`.
  * `release` must be called once the export has read them.
  */
 export function materializeSlices(input: {
@@ -268,12 +306,13 @@ export function materializeSlices(input: {
   projectId: string;
   plan: CompiledVideo;
   files: Record<string, StudioFile>;
+  hibikiSubject?: string;
 }): Promise<{ plan: CompiledVideo; assets: ExportAsset[]; release: () => void }> {
   return inTurn(input.projectId, async () => {
     const slices = mediaSlices(input.plan).map((slice) => {
       const source = fileFor(input.files, slice.hash);
       if (!source) throw new StudioError("ASSET_FILE_MISSING");
-      if (slice.whole || slice.role === "still") return { slice, source, cut: null };
+      if (slice.whole || slice.role === "still" || isRemoteFile(source)) return { slice, source, cut: null };
       const cut: CutInput = {
         userId: input.userId,
         projectId: input.projectId,
@@ -287,10 +326,27 @@ export function materializeSlices(input: {
     if (keys.length) await requireHeavy(input.userId);
     // Old cuts go first, so they never count against the quota of the new ones.
     await pruneCuts(input.projectId, new Set(keys));
-    const release = hold(keys);
+    const held = hold(keys);
+    let temp: string | undefined;
+    const release = () => {
+      held();
+      if (temp) void rm(temp, { recursive: true, force: true });
+      temp = undefined;
+    };
     try {
       const assets: ExportAsset[] = [];
       for (const { slice, source, cut } of slices) {
+        if (isRemoteFile(source)) {
+          if (!input.hibikiSubject) throw new StudioError("HIBIKI_UNAVAILABLE");
+          const url = remoteFileUrl(input.hibikiSubject, source);
+          if (slice.whole || slice.role === "still") assets.push(await remoteExportAsset(slice.id, url, source));
+          else {
+            await requireHeavy(input.userId);
+            temp ??= await mkdtemp(path.join(os.tmpdir(), "douga-export-"));
+            assets.push(await remoteExportCut(slice.id, url, slice as CutInput["slice"], input.plan.fps, temp));
+          }
+          continue;
+        }
         if (!cut) {
           assets.push(await directAsset(slice.id, source.path));
           continue;

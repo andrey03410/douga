@@ -1,4 +1,6 @@
 import { freshUser, kanameEnabled } from "@/server/kaname";
+import { isRemoteFile, remoteFetchInit } from "@/server/hibiki/files";
+import { hibikiSubject } from "@/server/hibiki/client";
 import "server-only";
 import path from "node:path";
 import { open, readFile } from "node:fs/promises";
@@ -157,25 +159,59 @@ function jsonForScript(value: unknown) {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-async function* base64Chunks(filePath: string) {
+async function* fileBytes(filePath: string) {
   const handle = await open(filePath, "r");
   try {
     const buf = Buffer.alloc(3 * 65536);
-    let pending = Buffer.alloc(0);
     while (true) {
       const { bytesRead } = await handle.read(buf, 0, buf.length, null);
       if (bytesRead === 0) break;
-      const merged = pending.length
-        ? Buffer.concat([pending, buf.subarray(0, bytesRead)])
-        : buf.subarray(0, bytesRead);
-      const usable = merged.length - (merged.length % 3);
-      if (usable > 0) yield Buffer.from(merged.subarray(0, usable).toString("base64"));
-      pending = Buffer.from(merged.subarray(usable));
+      yield buf.subarray(0, bytesRead);
     }
-    if (pending.length) yield Buffer.from(pending.toString("base64"));
   } finally {
     await handle.close();
   }
+}
+
+/** Task 39: a whole Hibiki file is read from its signed URL; the size must match the HEAD. */
+/** Hibiki bytes for the download; a stalled stream is aborted after `REMOTE_IDLE_MS` without data. */
+const REMOTE_IDLE_MS = 30_000;
+async function* remoteBytes(url: string, expected: number) {
+  const abort = new AbortController();
+  let timer = setTimeout(() => abort.abort(), REMOTE_IDLE_MS);
+  const idle = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => abort.abort(), REMOTE_IDLE_MS);
+  };
+  try {
+    const response = await fetch(url, remoteFetchInit({ signal: abort.signal })).catch(() => null);
+    if (!response?.ok || !response.body) throw new StudioError("ASSET_FILE_MISSING");
+    let total = 0;
+    try {
+      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+        idle();
+        total += chunk.length;
+        yield Buffer.from(chunk);
+      }
+    } catch (error) {
+      if (abort.signal.aborted) throw new StudioError("ASSET_FILE_MISSING");
+      throw error;
+    }
+    if (total !== expected) throw new StudioError("ASSET_FILE_MISSING");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function* base64Chunks(source: AsyncIterable<Buffer>) {
+  let pending = Buffer.alloc(0);
+  for await (const chunk of source) {
+    const merged = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+    const usable = merged.length - (merged.length % 3);
+    if (usable > 0) yield Buffer.from(merged.subarray(0, usable).toString("base64"));
+    pending = Buffer.from(merged.subarray(usable));
+  }
+  if (pending.length) yield Buffer.from(pending.toString("base64"));
 }
 
 async function prepare(userId: string, projectId: string) {
@@ -193,11 +229,13 @@ async function prepare(userId: string, projectId: string) {
     files?: Record<string, StudioFile>;
     fontFiles?: Record<string, StudioFile>;
   };
+  const files = stored.files ?? {};
   const sliced = await materializeSlices({
     userId,
     projectId,
     plan: JSON.parse(revision.planJson) as CompiledVideo,
-    files: stored.files ?? {},
+    files,
+    ...(Object.values(files).some(isRemoteFile) ? { hibikiSubject: await hibikiSubject(userId) } : {}),
   });
   try {
     return await assemble(projectId, project.document.title, sliced, stored.fontFiles, light);
@@ -274,7 +312,11 @@ async function* htmlParts(prepared: Awaited<ReturnType<typeof prepare>>) {
   yield Buffer.from(prepared.prefix);
   for (const asset of prepared.assets) {
     yield Buffer.from(asset.open);
-    yield* base64Chunks(absPath(asset.relativePath));
+    yield* base64Chunks(
+      asset.remoteUrl
+        ? remoteBytes(asset.remoteUrl, asset.bytes)
+        : fileBytes(asset.absolutePath ?? absPath(asset.relativePath)),
+    );
     yield Buffer.from(asset.close);
   }
   yield Buffer.from(prepared.suffix);

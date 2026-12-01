@@ -1,6 +1,8 @@
 import { assertRoom } from "@/server/kaname-usage";
 import { freshUser, kanameEnabled } from "@/server/kaname";
 import "server-only";
+import { queueHibikiUses } from "@/server/hibiki/uses";
+import { redactError } from "@/server/hibiki/sign";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -26,7 +28,10 @@ import { jobDirectory } from "./jobs";
 import { startStudioStoryboard } from "./storyboard";
 import { streamStudioFile, studioMimeType } from "./http-media";
 import { actor, hash, owned, receipt, replay, requestHash, type Db } from "./shared";
-import type { StudioFrozenRevision } from "./types";
+import type { StudioFrozenRevision, StudioRemoteFile } from "./types";
+import { isRemoteFile, remoteExt } from "@/server/hibiki/files";
+import { hibikiSubject } from "@/server/hibiki/client";
+import { proxyHibikiFile } from "@/server/hibiki/proxy";
 import type { StudioJobResult } from "./job-types";
 
 /** Version of the @douga/* packages contract a host links against. */
@@ -155,7 +160,7 @@ async function startStills(userId: string, projectId: string, revision: number):
 }
 
 /** Publish the latest saved revision as an interactive snapshot, or move the link onto it. */
-export async function publishInteractive(
+async function publishInteractiveUnsynced(
   userId: string,
   projectId: string,
   raw: PublishInteractiveInput = {},
@@ -257,7 +262,7 @@ export async function publishInteractive(
   return view;
 }
 
-export async function unpublishInteractive(
+async function unpublishInteractiveUnsynced(
   userId: string,
   projectId: string,
 ): Promise<{ removed: boolean; projectId: string }> {
@@ -277,7 +282,8 @@ export async function unpublishInteractive(
 interface SnapshotIndex {
   snapshot: InteractiveSnapshot;
   /** Public file name → stored absolute-or-storage path and its hash. */
-  files: Map<string, { path: string; hash: string; absolute?: boolean }>;
+  files: Map<string, { path: string; hash: string; absolute?: boolean; remote?: StudioRemoteFile }>;
+  ownerId: string;
 }
 
 const indexes = new Map<string, SnapshotIndex>();
@@ -291,22 +297,27 @@ function planFamilies(plan: CompiledVideo): string[] {
 
 async function buildIndex(row: Row): Promise<SnapshotIndex> {
   const frozen = await frozenOf(prisma, row.snapshotId);
-  const files = new Map<string, { path: string; hash: string; absolute?: boolean }>();
+  const files = new Map<string, { path: string; hash: string; absolute?: boolean; remote?: StudioRemoteFile }>();
   const listed: InteractiveSnapshotFile[] = [];
-  const add = (name: string, entry: { path: string; hash: string; absolute?: boolean }, file: InteractiveSnapshotFile) => {
+  const add = (name: string, entry: { path: string; hash: string; absolute?: boolean; remote?: StudioRemoteFile }, file: InteractiveSnapshotFile) => {
     if (files.has(name)) return;
     files.set(name, entry);
     listed.push(file);
   };
 
   // Media: manifest src becomes `<hash><ext>`, the name every host stores it under.
-  const byHash = new Map(Object.values(frozen.files).map((file) => [file.hash, file]));
+  // A whole file wins over a video-only stream of the same bytes (it serves both).
+  const byHash = new Map(Object.values(frozen.files)
+    .sort((a, b) => Number(b.remote?.stream !== undefined) - Number(a.remote?.stream !== undefined))
+    .map((file) => [file.hash, file]));
   const manifest: AssetManifest = structuredClone(frozen.manifest);
   for (const asset of Object.values(manifest)) {
     const file = asset.hash ? byHash.get(asset.hash) : undefined;
     if (!file) throw new StudioError("SNAPSHOT_MEDIA_UNKNOWN");
-    const name = `${file.hash}${extOf(file.path)}`;
-    add(name, { path: file.path, hash: file.hash }, { hash: file.hash, ext: extOf(file.path), bytes: file.bytes, kind: asset.kind });
+    // Task 39: Hibiki files are listed like any media but served through the proxy.
+    const ext = isRemoteFile(file) ? remoteExt(file) : extOf(file.path);
+    const name = `${file.hash}${ext}`;
+    add(name, { path: file.path, hash: file.hash, ...(file.remote ? { remote: file.remote } : {}) }, { hash: file.hash, ext, bytes: file.bytes, kind: asset.kind });
     asset.src = name;
     if (asset.posterSrc) {
       if (!file.posterHash || !file.posterPath) throw new StudioError("SNAPSHOT_MEDIA_UNKNOWN");
@@ -396,7 +407,7 @@ async function buildIndex(row: Row): Promise<SnapshotIndex> {
     })),
     sample: layer.sample ?? {},
   };
-  return { snapshot: { ...content, hash: await interactiveSnapshotHash(content) }, files };
+  return { snapshot: { ...content, hash: await interactiveSnapshotHash(content) }, files, ownerId: row.userId };
 }
 
 async function indexByToken(token: string): Promise<SnapshotIndex | null> {
@@ -428,7 +439,7 @@ export async function interactiveManifestResponse(token: string): Promise<Respon
   } catch (error) {
     if (error instanceof StudioError && error.code === "SNAPSHOT_NOT_READY")
       return publicJson({ error: "SNAPSHOT_NOT_READY" }, 409);
-    console.error("Interactive manifest failed", error);
+    console.error("Interactive manifest failed", redactError(error));
     return publicJson({ error: "INTERNAL_ERROR" }, 500);
   }
 }
@@ -438,8 +449,11 @@ export async function interactiveFileResponse(token: string, fileName: string, r
   const name = fileName.toLowerCase();
   if (!PUBLIC_FILE.test(name)) return new Response(null, { status: 404 });
   try {
-    const file = (await indexByToken(token))?.files.get(name);
+    const index = await indexByToken(token);
+    const file = index?.files.get(name);
     if (!file) return new Response(null, { status: 404 });
+    if (file.remote)
+      return await proxyHibikiFile(req, await hibikiSubject(index!.ownerId), file.remote.fileId, file.remote.stream);
     return await streamStudioFile(req, {
       path: file.absolute ? file.path : await safeFile(file.path),
       mimeType: name.endsWith(".ttf") ? "font/ttf" : name.endsWith(".txt") ? "text/plain; charset=utf-8" : studioMimeType(name),
@@ -449,4 +463,18 @@ export async function interactiveFileResponse(token: string, fileName: string, r
   } catch {
     return new Response(null, { status: 404 });
   }
+}
+
+/** Task 39: tells Hibiki about the project's records after a successful change. */
+export async function publishInteractive(userId: string, projectId: string, raw: PublishInteractiveInput = {}): Promise<InteractivePublicationView> {
+  const result = await publishInteractiveUnsynced(userId, projectId, raw);
+  queueHibikiUses(userId, projectId);
+  return result;
+}
+
+/** Task 39: tells Hibiki about the project's records after a successful change. */
+export async function unpublishInteractive(userId: string, projectId: string): Promise<{ removed: boolean; projectId: string }> {
+  const result = await unpublishInteractiveUnsynced(userId, projectId);
+  queueHibikiUses(userId, projectId);
+  return result;
 }

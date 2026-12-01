@@ -16,6 +16,7 @@ import {
 import { freezeStudioProject } from "./revisions";
 import { StudioError } from "./errors";
 import { cleanupDirectory, fileHash, safeFile } from "./assets";
+import { localBytes } from "@/server/hibiki/files";
 import { releaseSnapshotIfFree } from "./snapshots";
 import { cleanupImportPool } from "./imports";
 import { prepareStudioEngine } from "./engine";
@@ -128,10 +129,7 @@ function validateRequest(
 ) {
   const { plan } = frozen;
   if (
-    Object.values(frozen.files).reduce(
-      (n, f) => n + f.bytes + (f.posterBytes ?? 0),
-      0,
-    ) > studioJobLimits.maxInputBytes
+    localBytes(Object.values(frozen.files)) > studioJobLimits.maxInputBytes
   )
     throw new StudioError("INPUT_BUDGET_EXCEEDED");
   if (input.kind !== "render") {

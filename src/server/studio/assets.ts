@@ -23,6 +23,7 @@ import { absPath, STORAGE_ROOT } from "@/lib/storage";
 import { findActiveSnippet, probeMediaInfo } from "@/lib/audio";
 import {
   collectVideoAssetKeys,
+  collectVideoAssetUses,
   compileVideo,
   videoDocumentSchema,
   type AssetManifest,
@@ -37,7 +38,8 @@ import { mergeSettings } from "@douga/video/settings";
 import { freezeTypographyFonts, getTypographyMeasureText } from "./typography-fonts";
 import { actor, type Db } from "./shared";
 import { StudioError } from "./errors";
-import { studioManifestModeSchema } from "./types";
+import { isHibikiBinding, resolveHibikiAssets, type HibikiBinding } from "@/server/hibiki/refs";
+import { isRemoteFile, remoteFileUrl } from "@/server/hibiki/files";
 import type {
   StudioFile,
   StudioManifestMode,
@@ -214,6 +216,7 @@ async function bindingFile(userId: string, b: AssetBinding) {
       filePath: await builtin(b.name),
       posterPath: null,
     };
+  if (b.kind === "hibiki") throw new StudioError("ASSET_RESOLUTION_FAILED");
   if (b.kind === "pool") {
     const a = await prisma.art.findFirst({ where: { id: b.assetId, userId } });
     if (!a) throw new StudioError("ASSET_NOT_FOUND");
@@ -252,9 +255,24 @@ export async function resolveAssets(
   const manifest: AssetManifest = {};
   const files: Record<string, StudioFile> = {};
   const diagnostics: Diagnostic[] = [];
-  for (const key of collectVideoAssetKeys(document)) {
+  const keys = collectVideoAssetKeys(document);
+  // Task 39: Hibiki files are referenced, never copied (no `directory` copy, no probe).
+  // Only bindings the document uses are resolved: an unused one cannot block a draft.
+  const used = collectVideoAssetUses(document);
+  const hibiki = await resolveHibikiAssets(
+    userId,
+    keys.flatMap((key) => {
+      const binding = document.bindings[key];
+      return isHibikiBinding(binding) && used.has(key) ? [[key, binding] as [string, HibikiBinding]] : [];
+    }),
+    mode,
+  );
+  Object.assign(manifest, hibiki.manifest);
+  Object.assign(files, hibiki.files);
+  diagnostics.push(...hibiki.diagnostics);
+  for (const key of keys) {
     const binding = document.bindings[key];
-    if (!binding) continue;
+    if (!binding || binding.kind === "hibiki") continue;
     try {
       const row = await bindingFile(userId, binding);
       let relative = row.filePath;
@@ -292,7 +310,9 @@ export async function resolveAssets(
           ? `/api/arts/${row.id}`
           : binding.kind === "track"
             ? `/api/tracks/${row.id}/${binding.media === "cover" ? `cover?hash=${digest}` : "audio"}`
-            : `/api/studio/builtin/${binding.name}`;
+            : binding.kind === "builtin"
+              ? `/api/studio/builtin/${binding.name}`
+              : "";
       manifest[key] = {
         id: row.id,
         kind: row.kind as "image" | "video" | "audio",
@@ -339,7 +359,7 @@ export async function resolveAssets(
     // but never persist copied bytes that failed before entering the file ledger.
     const recorded = new Set(
       Object.values(files).flatMap((file) =>
-        file.posterPath ? [file.path, file.posterPath] : [file.path],
+        isRemoteFile(file) ? [] : file.posterPath ? [file.path, file.posterPath] : [file.path],
       ),
     );
     if (!recorded.size) await cleanupDirectory(directory);
@@ -351,19 +371,7 @@ export async function resolveAssets(
       }
     }
   }
-  return { manifest, files, diagnostics, light };
-}
-export async function getStudioManifest(
-  userId: string,
-  document: VideoDocument,
-  mode: StudioManifestMode = "url",
-): Promise<AssetManifest> {
-  studioManifestModeSchema.parse(mode);
-  const parsed = videoDocumentSchema.parse(document);
-  const result = await resolveAssets(userId, parsed, mode);
-  if (result.diagnostics.length)
-    throw new StudioError("ASSET_RESOLUTION_FAILED", result.diagnostics);
-  return result.manifest;
+  return { manifest, files, diagnostics, light, hibikiSubject: hibiki.subject };
 }
 function resolveAudioAnchors(
   audio: VideoDocument["audio"],
@@ -395,6 +403,7 @@ async function activeDocument(
   manifest: AssetManifest,
   files: Record<string, StudioFile>,
   expanded = new Map<string, VideoScene[]>(),
+  hibikiSubject?: string,
 ) {
   const result = structuredClone(document);
   if (result.schemaVersion === 2) {
@@ -424,7 +433,7 @@ async function activeDocument(
         audio: segment.audio,
       };
       delete local.segments;
-      const resolved = await activeDocument(local, manifest, files, expanded);
+      const resolved = await activeDocument(local, manifest, files, expanded, hibikiSubject);
       segment.scenes = resolved.scenes;
       if (resolved.audio) segment.audio = resolved.audio;
     }
@@ -478,8 +487,12 @@ async function activeDocument(
         where: { key: cacheKey },
       });
       if (!window) {
+        const file = files[key];
+        // A Hibiki file is decoded straight from its signed URL; nothing is stored.
         const bounds = await findActiveSnippet(
-          await safeFile(files[key].path),
+          isRemoteFile(file)
+            ? remoteFileUrl(hibikiSubject ?? "", file)
+            : await safeFile(file.path),
           length,
         );
         window = await prisma.studioAnalysis.upsert({
@@ -566,6 +579,8 @@ export async function evaluate(
       parsed.data,
       assets.manifest,
       assets.files,
+      undefined,
+      assets.hibikiSubject,
     );
   } catch {
     assets.diagnostics.push({

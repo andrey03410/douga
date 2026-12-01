@@ -44,3 +44,4 @@
 | 36 | 2026-11-20 | Docker, GitHub Actions, закрытая регистрация и выкладка студии в режиме HTML | [Задача](features/36-docker-deploy/README.md) | [Проверки](features/36-docker-deploy/verify.md) · [PR #18](https://github.com/andrey03410/douga/pull/18) |
 | 37 | 2026-11-23 | Единый вход, квоты проектов и HTML-публикаций. | [Задача](features/37-kaname/README.md) | [Приёмка](features/37-kaname/verify.md) |
 | 38 | 2026-11-23 | Вход в локальную админку по ссылке из Kaname. | [Задача](features/38-kaname-admin-entry/README.md) | [Приёмка](features/38-kaname-admin-entry/verify.md) |
+| 39 | 2026-12-01 | Медиатека Hibiki как второй источник медиа студии: ссылки без копий в превью, рендере, `/watch` и экспорте, состояние ссылок, отметки использования в Hibiki, инструменты `hibiki_*` и вкладка в панели «Медиа». | [Задача](features/39-hibiki-library/README.md) | [Проверка](features/39-hibiki-library/verify.md) · [PR #23](https://github.com/andrey03410/douga/pull/23) |

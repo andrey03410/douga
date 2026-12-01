@@ -2,6 +2,7 @@ import "server-only";
 import type { VideoContentInput } from "@douga/video/content";
 import { prisma } from "@/lib/db";
 import { StudioError } from "./errors";
+import { hibikiContentResolver, parseHibikiRef, type ContentChannel } from "@/server/hibiki/refs";
 
 /** Called inside the content writer after receipt/CAS checks, before draft changes.
  * Check declared assignments even when the current scene does not consume them.
@@ -9,10 +10,11 @@ import { StudioError } from "./errors";
 export async function validateStudioContentAssets(
   userId: string,
   content: VideoContentInput,
-): Promise<void> {
+) {
   const assignments: {
     id: string;
     channel: "audio" | "visual";
+    source: ContentChannel;
     path: string;
   }[] = [];
   for (const participant of content.participants ?? []) {
@@ -20,12 +22,14 @@ export async function validateStudioContentAssets(
       assignments.push({
         id: participant.visualAssetId,
         channel: "visual",
+        source: "visual",
         path: `participants.${participant.id}.visualAssetId`,
       });
     if (participant.audioAssetId)
       assignments.push({
         id: participant.audioAssetId,
         channel: "audio",
+        source: "audio",
         path: `participants.${participant.id}.audioAssetId`,
       });
   }
@@ -35,16 +39,24 @@ export async function validateStudioContentAssets(
         assignments.push({
           id: round.musicAssetId,
           channel: "audio",
+          source: "music",
           path: `rounds.${round.id}.musicAssetId`,
         });
       if (round.backgroundAssetId)
         assignments.push({
           id: round.backgroundAssetId,
           channel: "visual",
+          source: "background",
           path: `rounds.${round.id}.backgroundAssetId`,
         });
     }
-  const ids = [...new Set(assignments.map((item) => item.id))];
+  // Task 39: `hibiki:<id>` is resolved and checked by Hibiki, not the pool.
+  const resolver = await hibikiContentResolver(
+    userId,
+    assignments.map((a) => ({ id: a.id, channel: a.source, path: a.path })),
+  );
+  const pool = assignments.filter((a) => !parseHibikiRef(a.id));
+  const ids = [...new Set(pool.map((item) => item.id))];
   const media = new Map<string, { kind: string; hasAudio: boolean }>();
   // Keep the SQLite bind-variable count independent of document size.
   for (let offset = 0; offset < ids.length; offset += 500) {
@@ -54,7 +66,7 @@ export async function validateStudioContentAssets(
     });
     for (const row of rows) media.set(row.id, row);
   }
-  for (const assignment of assignments) {
+  for (const assignment of pool) {
     const row = media.get(assignment.id);
     if (!row) throw new StudioError("ASSET_NOT_FOUND");
     const valid =
@@ -71,4 +83,22 @@ export async function validateStudioContentAssets(
         },
       ]);
   }
+  return resolver;
+}
+
+/** P06: a new participant without a label takes the title of its Hibiki record. */
+export function withHibikiLabels(
+  content: VideoContentInput,
+  existing: Set<string>,
+  titles: Map<string, string>,
+): VideoContentInput {
+  if (!titles.size || !content.participants) return content;
+  return {
+    ...content,
+    participants: content.participants.map((p) => {
+      if (p.label !== undefined || existing.has(p.id)) return p;
+      const title = titles.get(p.audioAssetId ?? "") ?? titles.get(p.visualAssetId ?? "");
+      return title ? { ...p, label: title } : p;
+    }),
+  } as VideoContentInput;
 }

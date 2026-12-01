@@ -32,6 +32,8 @@ import { registerStudioTools } from "@/mcp/studio-tools";
 import { registerStoryboardTools } from "@/mcp/storyboard-tools";
 import { actor as authorizeActor } from "@/server/studio/shared";
 import { MCP_INSTRUCTIONS } from "@/mcp/instructions";
+import { HIBIKI_INSTRUCTIONS, registerHibikiTools } from "@/mcp/hibiki-tools";
+import { hibikiEnabled } from "@/server/hibiki/config";
 
 type ToolResult = {
   content: { type: "text"; text: string }[];
@@ -64,11 +66,14 @@ export function createMcpServer(actor: Actor, options: McpServerOptions): McpSer
       .catch((e) => fail((e as Error)?.message ?? String(e)));
   }
 
+  const hibiki = hibikiEnabled();
   const server = new McpServer(
     { name: "douga", version: "0.1.0" },
-    { instructions: MCP_INSTRUCTIONS },
+    { instructions: hibiki ? `${MCP_INSTRUCTIONS}\n${HIBIKI_INSTRUCTIONS}` : MCP_INSTRUCTIONS },
   );
   registerStudioTools(server, actor);
+  // Task 39: Hibiki tools exist only where the integration is configured.
+  if (hibiki) registerHibikiTools(server, actor);
   registerStoryboardTools(server, actor);
   registerTournamentTools(server, actor, { local: options.local });
 

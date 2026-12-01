@@ -17,10 +17,13 @@ import {
   directoryFor,
   assertProjectSourcesUnchanged,
 } from "./projects";
-import { parseVideoDocument, type VideoDocument } from "@douga/video";
+import { parseVideoDocument, type Diagnostic, type VideoDocument } from "@douga/video";
 import { reconcileSource } from "./sources";
 import { StudioError } from "./errors";
 import { verifyTypographyFonts } from "./typography-fonts";
+import { queueHibikiUses } from "@/server/hibiki/uses";
+import { assertSnapshotSources } from "@/server/hibiki/snapshot-sources";
+import { isRemoteFile, localBytes } from "@/server/hibiki/files";
 import {
   freezeStudioProjectSchema,
   type FreezeStudioProjectInput,
@@ -48,6 +51,18 @@ export async function listStudioRevisions(
     createdAt: r.createdAt.toISOString(),
   }));
 }
+/**
+ * Task 39 (P04): a revision that is not ready because of Hibiki is refused with the Hibiki
+ * code (deleted source first, then an unreachable or disabled Hibiki), not a generic one.
+ */
+function notReady(diagnostics: Diagnostic[]) {
+  const errors = diagnostics.filter((d) => d.severity === "error");
+  for (const code of ["HIBIKI_SOURCE_MISSING", "HIBIKI_UNAVAILABLE", "HIBIKI_DISABLED"]) {
+    const hits = errors.filter((d) => d.code === code);
+    if (hits.length) return new StudioError(code, hits);
+  }
+  return new StudioError("VALIDATION_FAILED", diagnostics);
+}
 /** Freeze exact requested history, or commit the current valid draft before freezing. Never falls back to last-good. */
 export async function freezeStudioProject(
   userId: string,
@@ -70,8 +85,13 @@ export async function freezeStudioProject(
     input.expectedVersion !== project.version
   )
     throw new StudioError("VERSION_CONFLICT");
-  if (input.revision === undefined && !project.validation.ready)
-    throw new StudioError("VALIDATION_FAILED", project.validation.diagnostics);
+  // A draft held back only by Hibiki is resolved again below: the source may be back.
+  if (
+    input.revision === undefined &&
+    !project.validation.ready &&
+    !project.validation.diagnostics.some((d) => d.code.startsWith("HIBIKI_"))
+  )
+    throw notReady(project.validation.diagnostics);
   const directory =
     input.revision === undefined && project.draft
       ? directoryFor(userId, id)
@@ -88,10 +108,7 @@ export async function freezeStudioProject(
       ? await evaluate(userId, draft, directory)
       : undefined;
     if (prepared && !prepared.validation.ready)
-      throw new StudioError(
-        "VALIDATION_FAILED",
-        prepared.validation.diagnostics,
-      );
+      throw notReady(prepared.validation.diagnostics);
     const revision = prepared
       ? undefined
       : await prisma.studioRevision.findUnique({
@@ -109,7 +126,7 @@ export async function freezeStudioProject(
       !validation.ready ||
       (!prepared && (!revision!.assetsJson || !revision!.planJson))
     )
-      throw new StudioError("VALIDATION_FAILED", validation.diagnostics);
+      throw notReady(validation.diagnostics);
     const assets: Pick<
       StudioFrozenRevision,
       "resolvedDocument" | "manifest" | "files" | "fontFiles" | "runtime"
@@ -123,6 +140,8 @@ export async function freezeStudioProject(
         }
       : JSON.parse(revision!.assetsJson!);
     for (const file of Object.values(assets.files)) {
+      // Hibiki files: the hash is pinned in the binding and equals Hibiki's ETag.
+      if (isRemoteFile(file)) continue;
       if ((await fileHash(await safeFile(file.path))) !== file.hash)
         throw new StudioError("SNAPSHOT_HASH_MISMATCH");
       if (
@@ -133,6 +152,14 @@ export async function freezeStudioProject(
     }
     const fonts = prepared?.plan?.fonts ?? (revision?.planJson ? JSON.parse(revision.planJson).fonts : undefined);
     await verifyTypographyFonts(fonts, assets.fontFiles);
+    // Task 39 (P04): a saved revision was resolved earlier; its Hibiki sources may be gone
+    // since. A draft was just resolved by `evaluate` and needs no second check.
+    if (!prepared)
+      await assertSnapshotSources(userId, {
+        files: assets.files,
+        document: JSON.parse(revision!.documentJson) as VideoDocument,
+        resolvedDocument: assets.resolvedDocument,
+      });
     const frozen = await prisma.$transaction(async (db) => {
       const row = await owned(userId, id, db);
       const old = await replay<StudioFrozenRevision>(
@@ -207,10 +234,7 @@ export async function freezeStudioProject(
           projectId: id,
           revisionId: saved!.id,
           payloadJson: JSON.stringify(frozen),
-          bytes: Object.values({ ...frozen.files, ...frozen.fontFiles }).reduce(
-            (n, f) => n + f.bytes + (f.posterBytes ?? 0),
-            0,
-          ),
+          bytes: localBytes(Object.values({ ...frozen.files, ...frozen.fontFiles })),
         },
       });
       await receipt(db, userId, input.idempotencyKey, request, frozen);
@@ -218,6 +242,7 @@ export async function freezeStudioProject(
       return frozen;
     });
     if (directory && !persisted) await cleanupDirectory(directory);
+    if (directory) queueHibikiUses(userId, id);
     return frozen;
   } catch (error) {
     if (directory) await cleanupDirectory(directory);
@@ -289,7 +314,7 @@ export async function deleteStudioRevision(
       "files" | "fontFiles"
     >;
     for (const dir of new Set(
-      Object.values({ ...assets.files, ...assets.fontFiles }).map((f) => path.dirname(f.path)),
+      Object.values({ ...assets.files, ...assets.fontFiles }).filter((f) => !isRemoteFile(f)).map((f) => path.dirname(f.path)),
     ))
       if (dir.startsWith(`studio/${row.userId}/${id}/versions/`))
         await cleanupDirectory(dir);
