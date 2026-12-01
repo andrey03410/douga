@@ -4,6 +4,7 @@ import { resolveBoard } from "./board-state";
 import { interactiveLayerSchema } from "./interactive-schema";
 import type { InteractiveLayer } from "./interactive-types";
 import type {
+  AssetBinding,
   Participant,
   BoardDefinition,
   BoardSlot,
@@ -144,23 +145,35 @@ function boundedContentId(readable: string, identity: unknown): string {
     digest = BigInt.asUintN(64, (digest ^ BigInt(byte)) * 0x100000001b3n);
   return `content-generated:${digest.toString(16).padStart(16, "0")}`;
 }
+/** Same media: a pool asset by id (any pin), a Hibiki file by its full pinned reference. */
+function sameBinding(a: AssetBinding | undefined, b: AssetBinding): boolean {
+  if (!a || a.kind !== b.kind) return false;
+  if (a.kind === "pool" && b.kind === "pool") return a.assetId === b.assetId;
+  if (a.kind === "hibiki" && b.kind === "hibiki")
+    return a.itemId === b.itemId && a.fileId === b.fileId && a.stream === b.stream &&
+      a.trackId === b.trackId && a.hash === b.hash;
+  return false;
+}
 function contentBinding(
   doc: VideoDocument,
-  assetId: string,
+  binding: AssetBinding,
   base: string,
   identity: unknown,
   previousKey?: string,
 ): string {
-  const matches = (key: string) =>
-    doc.bindings[key]?.kind === "pool" &&
-    (doc.bindings[key] as { assetId: string }).assetId === assetId;
+  const matches = (key: string) => sameBinding(doc.bindings[key], binding);
   if (previousKey && matches(previousKey)) return previousKey;
   let key = boundedContentId(base, identity),
     suffix = 0;
   while (doc.bindings[key] && !matches(key))
     key = boundedContentId(`${base}:${++suffix}`, [identity, suffix]);
-  doc.bindings[key] = { kind: "pool", assetId };
+  doc.bindings[key] = binding;
   return key;
+}
+/** Task 39: the server turns external ids (`hibiki:<id>`) into bindings; anything else is a pool id. */
+export type VideoContentChannel = "visual" | "audio" | "music" | "background";
+export interface VideoContentOptions {
+  binding?: (assetId: string, channel: VideoContentChannel) => AssetBinding | undefined;
 }
 function uniqueContentId(
   base: string,
@@ -212,7 +225,10 @@ function authoredScenes(doc: VideoDocument): VideoScene[] {
 export function buildVideoContent(
   document: VideoDocument,
   raw: VideoContentInput,
+  options: VideoContentOptions = {},
 ): VideoDocument {
+  const bindingFor = (assetId: string, channel: VideoContentChannel): AssetBinding =>
+    options.binding?.(assetId, channel) ?? { kind: "pool", assetId };
   const input = videoContentInputSchema.parse(raw);
   const doc = structuredClone(parseVideoDocument(document));
   if (doc.kind !== input.kind) fail("CONTENT_KIND_MISMATCH", "kind");
@@ -272,7 +288,7 @@ export function buildVideoContent(
       // binding used by scene media, another participant or a user-authored node.
       p.media[channel] = contentBinding(
         doc,
-        assetId,
+        bindingFor(assetId, channel),
         `content:${p.id}:${channel}`,
         ["binding", p.id, channel],
         old?.media?.[channel],
@@ -364,7 +380,7 @@ export function buildVideoContent(
         } else
           result[channel] = contentBinding(
             doc,
-            assetId,
+            bindingFor(assetId, channel),
             `content:round:${result.id}:${channel}`,
             ["round-binding", result.id, channel],
             old?.[channel] ?? undefined,

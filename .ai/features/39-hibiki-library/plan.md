@@ -14,7 +14,7 @@
   выключенная интеграция, разбор ответов, таймаут → `HIBIKI_UNAVAILABLE`.
 - [x] **2. Привязка в SDK.** `packages/video` schema/types/context/compiler: `kind:"hibiki"`,
   сверка id/hash. Тесты SDK: валидная/невалидная привязка, mismatch.
-- [ ] **3. Разрешение и состояние.** `assets.ts` (references, resolveAssets), `content.ts`/
+- [x] **3. Разрешение и состояние.** `assets.ts` (references, resolveAssets), `content.ts`/
   `content-assets.ts` (`hibiki:<id>[:role]`), `refs.ts` (check/update). Тесты с поддельным
   Hibiki (http-сервер с Range): манифест без копии, диагностика missing/replaced/unavailable,
   короткая форма, обновление ссылок.

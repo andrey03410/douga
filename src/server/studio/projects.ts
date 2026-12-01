@@ -19,6 +19,7 @@ import {
   applyVideoPreset,
   PresetIncompatibleError,
   createVideoDocument,
+  type AssetBinding,
   type VideoDocument,
 } from "@douga/video";
 import {
@@ -540,9 +541,12 @@ export async function applyStudioContentDraft(
   input: { expectedVersion: number; idempotencyKey?: string; content: VideoContentInput },
 ) {
   return writeDraft(userId, id, input, requestHash(`content:${id}`, input), async current => {
-    const { validateStudioContentAssets } = await import("./content-assets");
-    await validateStudioContentAssets(userId, input.content);
-    return { document: buildVideoContent(editableDocument(current), input.content) };
+    const { validateStudioContentAssets, withHibikiLabels } = await import("./content-assets");
+    const binding = await validateStudioContentAssets(userId, input.content);
+    const document = editableDocument(current);
+    const kept = input.content.mode === "merge" ? document.source.participants.map((p) => p.id) : [];
+    const content = withHibikiLabels(input.content, new Set(kept), binding.titles);
+    return { document: buildVideoContent(document, content, { binding }) };
   }, { reconcile: false, requireReady: true });
 }
 /** Internal server adapter. Identity must contain all trusted transform inputs. */
@@ -555,6 +559,22 @@ export async function transformStudioDraft(
   return writeDraft(userId, id, input, requestHash(`transform:${id}`, input), current => ({
     document: parseVideoDocument(transform(editableDocument(current))),
   }), { reconcile: false, preserveBefore: true });
+}
+/** Task 39: replace exact bindings of the editable document (Hibiki "Обновить"). */
+export async function rebindStudioDraft(
+  userId: string,
+  id: string,
+  input: { expectedVersion: number; idempotencyKey?: string },
+  bindings: Record<string, AssetBinding>,
+) {
+  return writeDraft(userId, id, input, requestHash(`rebind:${id}`, { ...input, bindings }), current => {
+    const document = editableDocument(current);
+    for (const [key, binding] of Object.entries(bindings)) {
+      if (!document.bindings[key]) throw new StudioError("NOT_FOUND");
+      document.bindings[key] = binding;
+    }
+    return { document };
+  }, { reconcile: false });
 }
 function editableDocument(current: StudioProjectView) {
   const parsed = videoDocumentSchema.safeParse(
