@@ -1,5 +1,5 @@
 import { freshUser, kanameEnabled } from "@/server/kaname";
-import { isRemoteFile } from "@/server/hibiki/files";
+import { isRemoteFile, remoteFetchInit } from "@/server/hibiki/files";
 import { hibikiSubject } from "@/server/hibiki/client";
 import "server-only";
 import path from "node:path";
@@ -174,15 +174,33 @@ async function* fileBytes(filePath: string) {
 }
 
 /** Task 39: a whole Hibiki file is read from its signed URL; the size must match the HEAD. */
+/** Hibiki bytes for the download; a stalled stream is aborted after `REMOTE_IDLE_MS` without data. */
+const REMOTE_IDLE_MS = 30_000;
 async function* remoteBytes(url: string, expected: number) {
-  const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok || !response.body) throw new StudioError("ASSET_FILE_MISSING");
-  let total = 0;
-  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-    total += chunk.length;
-    yield Buffer.from(chunk);
+  const abort = new AbortController();
+  let timer = setTimeout(() => abort.abort(), REMOTE_IDLE_MS);
+  const idle = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => abort.abort(), REMOTE_IDLE_MS);
+  };
+  try {
+    const response = await fetch(url, remoteFetchInit({ signal: abort.signal })).catch(() => null);
+    if (!response?.ok || !response.body) throw new StudioError("ASSET_FILE_MISSING");
+    let total = 0;
+    try {
+      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+        idle();
+        total += chunk.length;
+        yield Buffer.from(chunk);
+      }
+    } catch (error) {
+      if (abort.signal.aborted) throw new StudioError("ASSET_FILE_MISSING");
+      throw error;
+    }
+    if (total !== expected) throw new StudioError("ASSET_FILE_MISSING");
+  } finally {
+    clearTimeout(timer);
   }
-  if (total !== expected) throw new StudioError("ASSET_FILE_MISSING");
 }
 
 async function* base64Chunks(source: AsyncIterable<Buffer>) {

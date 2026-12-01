@@ -24,7 +24,7 @@ import { studioMimeType } from "./http-media";
 import { studioJobLimits } from "./job-types";
 import { actor, hash, type Db } from "./shared";
 import type { StudioFile } from "./types";
-import { isRemoteFile, remoteFileUrl, type RemoteStudioFile } from "@/server/hibiki/files";
+import { isRemoteFile, remoteFileUrl, remoteSize, type RemoteStudioFile } from "@/server/hibiki/files";
 
 export interface ExportAsset {
   id: string;
@@ -272,10 +272,9 @@ async function pruneCuts(projectId: string, keep: ReadonlySet<string>) {
 }
 
 /** A whole Hibiki file: its exact size comes from Hibiki (a video-only stream differs from the file). */
-async function remoteAsset(id: string, url: string, file: RemoteStudioFile): Promise<ExportAsset> {
-  const head = await fetch(url, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) }).catch(() => null);
-  const bytes = Number(head?.headers.get("content-length"));
-  if (!head?.ok || !Number.isSafeInteger(bytes)) throw new StudioError("ASSET_FILE_MISSING");
+export async function remoteExportAsset(id: string, url: string, file: RemoteStudioFile): Promise<ExportAsset> {
+  const bytes = await remoteSize(url);
+  if (bytes === null) throw new StudioError("ASSET_FILE_MISSING");
   return { id, mime: file.remote.stream !== undefined ? "video/mp4" : file.remote.mime, relativePath: file.path, bytes, remoteUrl: url };
 }
 
@@ -339,7 +338,7 @@ export function materializeSlices(input: {
         if (isRemoteFile(source)) {
           if (!input.hibikiSubject) throw new StudioError("HIBIKI_UNAVAILABLE");
           const url = remoteFileUrl(input.hibikiSubject, source);
-          if (slice.whole || slice.role === "still") assets.push(await remoteAsset(slice.id, url, source));
+          if (slice.whole || slice.role === "still") assets.push(await remoteExportAsset(slice.id, url, source));
           else {
             await requireHeavy(input.userId);
             temp ??= await mkdtemp(path.join(os.tmpdir(), "douga-export-"));

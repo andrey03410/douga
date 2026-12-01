@@ -72,6 +72,8 @@ export class FakeHibiki {
   /** "down": every request 503; "slow": answer after `delayMs`. */
   mode: "ok" | "down" | "slow" = "ok";
   delayMs = 0;
+  /** Files answer HEAD without content-length (as a proxy with chunked encoding might). */
+  omitLength = false;
   /** Delay only requests whose path matches (independent of `mode`). */
   slowPaths: RegExp | null = null;
   /** Highest number of simultaneous requests seen per path (without query). */
@@ -371,7 +373,7 @@ export class FakeHibiki {
       status = 206;
       headers["content-range"] = `bytes ${start}-${end}/${total}`;
     }
-    headers["content-length"] = String(end - start + 1);
+    if (!this.omitLength) headers["content-length"] = String(end - start + 1);
     res.writeHead(status, headers);
     if (req.method === "HEAD") return res.end();
     res.end(file.data.subarray(start, end + 1));
