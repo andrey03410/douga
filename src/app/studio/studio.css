@@ -109,3 +109,95 @@
     font-size: 11px;
   }
 }
+
+/* Task 39: Media panel source switch and the Hibiki tab. Targets ≥ 44 px, no horizontal scroll. */
+.media-source-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 8px 0 14px;
+  max-width: 420px;
+}
+.media-source-switch .btn,
+.hibiki-panel .btn {
+  min-height: 44px;
+  justify-content: center;
+}
+.media-source-switch .btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.hibiki-panel {
+  min-width: 0;
+}
+.hibiki-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.hibiki-search input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+}
+.hibiki-search select {
+  min-height: 44px;
+  width: auto;
+}
+.hibiki-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.hibiki-art {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--panel-2);
+}
+.hibiki-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hibiki-meta small {
+  color: var(--muted);
+}
+.hibiki-preview {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  margin-top: 8px;
+}
+.hibiki-ref {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.hibiki-status {
+  font-size: 14px;
+}
+.hibiki-status-replaced {
+  color: var(--accent);
+}
+.hibiki-status-missing,
+.hibiki-status-unavailable {
+  color: var(--bad);
+}
+@media (max-width: 650px) {
+  .media-source-switch {
+    max-width: none;
+  }
+  .hibiki-panel .studio-toolbar .btn,
+  .hibiki-search .btn {
+    flex: 1 1 100%;
+  }
+}

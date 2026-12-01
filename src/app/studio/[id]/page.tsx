@@ -8,6 +8,7 @@ import {
 } from "@/server/studio";
 import { StudioWorkspace } from "../StudioWorkspace";
 import { StudioSetup } from "../Setup";
+import { hibikiEnabled } from "@/server/hibiki/config";
 import "../studio.css";
 export const dynamic = "force-dynamic";
 export default async function StudioPage({
@@ -28,7 +29,7 @@ export default async function StudioPage({
   }
   return (
     <main className="container studio-workspace">
-      <StudioWorkspace initial={metadata} htmlOnly={user.role === "kaname-user" || user.role === "kaname-admin"} isAdmin={can(user.role, "render:run")} />
+      <StudioWorkspace initial={metadata} htmlOnly={user.role === "kaname-user" || user.role === "kaname-admin"} isAdmin={can(user.role, "render:run")} hibiki={hibikiEnabled()} />
       <StudioSetup email={user.email} />
     </main>
   );
