@@ -1,7 +1,7 @@
 import "server-only";
 import { spawn } from "node:child_process";
 import ffmpegPath from "ffmpeg-static";
-import type { AssetBinding, Diagnostic, ResolvedAsset } from "@douga/video";
+import { collectVideoAssetUses, videoDocumentSchema, type AssetBinding, type Diagnostic, type ResolvedAsset } from "@douga/video";
 import { StudioError } from "@/server/studio/errors";
 import type { StudioFile, StudioManifestMode } from "@/server/studio/types";
 import { hibikiEnabled } from "./config";
@@ -41,6 +41,20 @@ export function collectHibikiBindings(value: unknown): [string, HibikiBinding][]
       return isHibikiBinding(b) && typeof b.itemId === "string" && typeof b.fileId === "string" && typeof b.hash === "string";
     },
   );
+}
+
+/**
+ * Hibiki bindings the document actually uses (directly or via participant/segment media).
+ * Declared but unused bindings neither keep use marks nor show up or fail checks.
+ * A document that does not pass the schema keeps all of them (nothing is dropped by mistake).
+ */
+export function usedHibikiBindings(value: unknown): [string, HibikiBinding][] {
+  const all = collectHibikiBindings(value);
+  if (!all.length) return all;
+  const parsed = videoDocumentSchema.safeParse(value);
+  if (!parsed.success) return all;
+  const uses = collectVideoAssetUses(parsed.data);
+  return all.filter(([key]) => uses.has(key));
 }
 
 const fileBinding = (item: ConsumerItem, file: ConsumerFile, role: "sound" | "video"): HibikiBinding => ({

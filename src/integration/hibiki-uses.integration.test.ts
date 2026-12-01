@@ -46,6 +46,13 @@ async function withSong(project: studio.StudioProjectView) {
     content: { kind: "top", mode: "merge", participants: [{ id: "p1", label: "Первый", rank: 1, audioAssetId: "hibiki:song", visualAssetId: "hibiki:song" }] },
   });
 }
+/** A participant sound bound directly to a Hibiki file. */
+function withRaw(document: studio.StudioProjectView["document"]) {
+  const doc = structuredClone(document);
+  doc.source.participants[0].media = { audio: "raw" };
+  doc.bindings.raw = { kind: "hibiki", itemId: "plain", fileId: "fA3", hash: fake.hash("fA3") };
+  return doc;
+}
 const marks = (projectId: string) => fake.uses.get(`local-login:${projectId}`)?.body as
   | { title: string; url: string; state: string; uses: { itemId: string; fileId?: string; visualTrackId?: string }[] }
   | undefined;
@@ -87,7 +94,7 @@ describe("Hibiki use marks", () => {
 
   it("keeps saving while Hibiki is down and resends the marks later", async () => {
     const project = await created("Повтор");
-    const draft = { ...project.document, bindings: { ...project.document.bindings, raw: { kind: "hibiki" as const, itemId: "plain", fileId: "fA3", hash: fake.hash("fA3") } } };
+    const draft = withRaw(project.document);
     fake.mode = "down";
     const saved = await studio.saveStudioDraft(owner, project.id, { expectedVersion: project.version, document: draft });
     expect(saved.version).toBe(project.version + 1);
@@ -106,7 +113,7 @@ describe("Hibiki use marks", () => {
 
   it("does not make the links check wait for resending, and never syncs one project twice at once", async () => {
     const pending = await created("Медленно");
-    const draft = { ...pending.document, bindings: { ...pending.document.bindings, raw: { kind: "hibiki" as const, itemId: "plain", fileId: "fA3", hash: fake.hash("fA3") } } };
+    const draft = withRaw(pending.document);
     fake.mode = "down";
     await studio.saveStudioDraft(owner, pending.id, { expectedVersion: pending.version, document: draft });
     await settleHibikiUses();
@@ -122,5 +129,29 @@ describe("Hibiki use marks", () => {
     await settleHibikiUses();
     expect(fake.maxInflight.get(`/internal/consumer/v1/projects/${pending.id}/uses`)).toBe(1);
     expect(marks(pending.id)!.uses).toEqual([{ itemId: "plain", fileId: "fA3" }]);
+  });
+});
+
+describe("only bindings the document uses count", () => {
+  it("ignores declared but unused hibiki bindings in marks, the links check and diagnostics", async () => {
+    const project = await created("Сироты");
+    const doc = structuredClone(project.document);
+    doc.source.participants[0].media = { audio: "used" };
+    doc.bindings.used = { kind: "hibiki", itemId: "plain", fileId: "fA3", hash: fake.hash("fA3"), role: "sound" };
+    doc.bindings.orphan = { kind: "hibiki", itemId: "deleted-long-ago", fileId: "gone", hash: "1".repeat(64) };
+    const saved = await studio.saveStudioDraft(owner, project.id, { expectedVersion: project.version, document: doc });
+    expect(saved.validation.diagnostics.filter((d) => d.code.startsWith("HIBIKI_"))).toEqual([]);
+    await settleHibikiUses();
+    expect(marks(project.id)!.uses).toEqual([{ itemId: "plain", fileId: "fA3" }]);
+    const checked = await checkStudioHibikiRefs(owner, project.id);
+    expect(checked.refs.map((r) => r.key)).toEqual(["used"]);
+
+    const onlyOrphan = await created("Только сирота");
+    const before = fake.requests.length;
+    const orphanDoc = structuredClone(onlyOrphan.document);
+    orphanDoc.bindings.orphan = { kind: "hibiki", itemId: "plain", fileId: "fA3", hash: fake.hash("fA3") };
+    await studio.saveStudioDraft(owner, onlyOrphan.id, { expectedVersion: onlyOrphan.version, document: orphanDoc });
+    await settleHibikiUses();
+    expect(fake.requests.slice(before).filter((r) => r.path.includes(onlyOrphan.id))).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@ import { kanameEnabled } from "@/server/kaname";
 import { StudioError } from "@/server/studio/errors";
 import { hibikiEnabled } from "./config";
 import { hibikiClient, hibikiSubject } from "./client";
-import { collectHibikiBindings, hibikiUse } from "./refs";
+import { hibikiUse, usedHibikiBindings } from "./refs";
 import type { HibikiUse } from "./schemas";
 
 const MAX_USES = 5000;
@@ -25,8 +25,16 @@ function siteUrl() {
 }
 
 /** What Hibiki should know about one project: draft, head and published snapshots (T06). */
-async function usesPayload(userId: string, projectId: string) {
-  const project = await prisma.studioProject.findFirst({
+async function usesPayload(userId: string, projectId: string, known: boolean) {
+  const head = await prisma.studioProject.findFirst({
+    where: { id: projectId, userId },
+    select: { documentJson: true, draftText: true },
+  });
+  if (!head) return null;
+  // A project Hibiki has never heard of and without any hibiki binding: skip the snapshots.
+  if (!known && !head.documentJson.includes('"hibiki"') && !head.draftText?.includes('"hibiki"'))
+    return { title: "", url: "", state: "draft" as const, uses: [] };
+  const project = await prisma.studioProject.findFirstOrThrow({
     where: { id: projectId, userId },
     select: {
       title: true,
@@ -36,7 +44,6 @@ async function usesPayload(userId: string, projectId: string) {
       interactivePublications: { select: { snapshot: { select: { payloadJson: true } } } },
     },
   });
-  if (!project) return null;
   const published = [...project.publications, ...project.interactivePublications];
   const documents = [
     parse(project.documentJson),
@@ -45,7 +52,7 @@ async function usesPayload(userId: string, projectId: string) {
   ];
   const uses = new Map<string, HibikiUse>();
   for (const document of documents)
-    for (const [, binding] of collectHibikiBindings(document)) {
+    for (const [, binding] of usedHibikiBindings(document)) {
       const use = hibikiUse(binding);
       uses.set(JSON.stringify([use.itemId, use.fileId, use.visualTrackId]), use);
     }
@@ -66,7 +73,7 @@ async function syncOnce(userId: string, projectId: string) {
   if (!hibikiEnabled()) return;
   const row = await prisma.hibikiUseSync.findUnique({ where: { projectId } });
   if (row && row.userId !== userId) return; // Never speak about another account's project.
-  const payload = await usesPayload(userId, projectId);
+  const payload = await usesPayload(userId, projectId, !!row);
   const empty = !payload || !payload.uses.length;
   const digest = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
   if (!row && empty) return; // Hibiki has never heard of this project.

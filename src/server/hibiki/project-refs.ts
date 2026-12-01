@@ -7,7 +7,7 @@ import type { StudioProjectView } from "@/server/studio/types";
 import { collectVideoAssetUses, videoDocumentSchema, type VideoAssetUse } from "@douga/video";
 import { hibikiEnabled } from "./config";
 import { hibikiClient, hibikiSubject } from "./client";
-import { bindingForItem, collectHibikiBindings, hibikiUse, type HibikiBinding } from "./refs";
+import { bindingForItem, hibikiUse, usedHibikiBindings, type HibikiBinding } from "./refs";
 import type { ConsumerItem, RefState } from "./schemas";
 import { kickHibikiUsesFlush } from "./uses";
 
@@ -71,7 +71,7 @@ export async function checkStudioHibikiRefs(userId: string, projectId: string) {
   const document = editable(project);
   const parsed = videoDocumentSchema.safeParse(document);
   const uses = parsed.success ? collectVideoAssetUses(parsed.data) : new Map<string, Set<VideoAssetUse>>();
-  const entries = collectHibikiBindings(document);
+  const entries = usedHibikiBindings(document);
   // Pending use marks are resent in the background: the check never waits for them.
   kickHibikiUsesFlush(userId);
   const answer = entries.length ? await states(userId, entries) : [];

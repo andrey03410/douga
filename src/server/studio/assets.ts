@@ -23,6 +23,7 @@ import { absPath, STORAGE_ROOT } from "@/lib/storage";
 import { findActiveSnippet, probeMediaInfo } from "@/lib/audio";
 import {
   collectVideoAssetKeys,
+  collectVideoAssetUses,
   compileVideo,
   videoDocumentSchema,
   type AssetManifest,
@@ -257,11 +258,13 @@ export async function resolveAssets(
   const diagnostics: Diagnostic[] = [];
   const keys = collectVideoAssetKeys(document);
   // Task 39: Hibiki files are referenced, never copied (no `directory` copy, no probe).
+  // Only bindings the document uses are resolved: an unused one cannot block a draft.
+  const used = collectVideoAssetUses(document);
   const hibiki = await resolveHibikiAssets(
     userId,
     keys.flatMap((key) => {
       const binding = document.bindings[key];
-      return isHibikiBinding(binding) ? [[key, binding] as [string, HibikiBinding]] : [];
+      return isHibikiBinding(binding) && used.has(key) ? [[key, binding] as [string, HibikiBinding]] : [];
     }),
     mode,
   );
