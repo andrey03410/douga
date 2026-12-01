@@ -16,7 +16,6 @@ export {
 export * from "./revisions";
 export { copyStudioProject, copyStudioProjectSchema, type CopyStudioProjectInput } from "./projects";
 export * from "./presets";
-export { getStudioManifest } from "./assets";
 export {
   publishStudioProject,
   unpublishStudioProject,

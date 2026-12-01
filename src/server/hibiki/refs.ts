@@ -312,7 +312,7 @@ export async function resolveHibikiAssets(
       }
     }
     if (pinned.hash !== binding.hash) {
-      fail(key, "ASSET_HASH_MISMATCH", `Cannot resolve media binding ${key}: ASSET_HASH_MISMATCH.`);
+      fail(key, "ASSET_HASH_MISMATCH", `Файл Hibiki для «${key}» изменился: закреплённые байты больше не совпадают. Выберите источник заново.`);
       continue;
     }
     if (state.status === "replaced")

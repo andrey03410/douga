@@ -38,7 +38,6 @@ import { mergeSettings } from "@douga/video/settings";
 import { freezeTypographyFonts, getTypographyMeasureText } from "./typography-fonts";
 import { actor, type Db } from "./shared";
 import { StudioError } from "./errors";
-import { studioManifestModeSchema } from "./types";
 import { isHibikiBinding, resolveHibikiAssets, type HibikiBinding } from "@/server/hibiki/refs";
 import { isRemoteFile, remoteFileUrl } from "@/server/hibiki/files";
 import type {
@@ -373,18 +372,6 @@ export async function resolveAssets(
     }
   }
   return { manifest, files, diagnostics, light, hibikiSubject: hibiki.subject };
-}
-export async function getStudioManifest(
-  userId: string,
-  document: VideoDocument,
-  mode: StudioManifestMode = "url",
-): Promise<AssetManifest> {
-  studioManifestModeSchema.parse(mode);
-  const parsed = videoDocumentSchema.parse(document);
-  const result = await resolveAssets(userId, parsed, mode);
-  if (result.diagnostics.length)
-    throw new StudioError("ASSET_RESOLUTION_FAILED", result.diagnostics);
-  return result.manifest;
 }
 function resolveAudioAnchors(
   audio: VideoDocument["audio"],

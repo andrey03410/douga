@@ -151,6 +151,9 @@ describe("hibiki references in the studio", () => {
     doc.bindings.raw = { kind: "hibiki", itemId: "plain", fileId: "fA3", hash: "0".repeat(64) };
     project = await studio.saveStudioDraft(owner, created.id, { expectedVersion: project.version, document: doc });
     expect(codes(project)).toContain("error:ASSET_HASH_MISMATCH");
+    const mismatch = project.validation.diagnostics.find((d) => d.code === "ASSET_HASH_MISMATCH")!;
+    expect(mismatch.message).toMatch(/Hibiki/);
+    expect(mismatch.message).toMatch(/[а-яё]/i);
   });
 });
 
