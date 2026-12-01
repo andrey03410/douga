@@ -77,11 +77,14 @@ export function resolveAsset(
     return;
   }
   const binding = ctx.document.bindings[key];
-  if (binding?.kind === "pool" && binding.assetId !== asset.id) {
+  if (
+    (binding?.kind === "pool" && binding.assetId !== asset.id) ||
+    (binding?.kind === "hibiki" && binding.itemId !== asset.id)
+  ) {
     diagnostic(
       ctx,
       "ASSET_ID_MISMATCH",
-      `Media key "${key}" resolved a different pool asset.`,
+      `Media key "${key}" resolved a different ${binding.kind === "pool" ? "pool asset" : "Hibiki record"}.`,
       path,
     );
     return;

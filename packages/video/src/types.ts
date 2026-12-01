@@ -224,6 +224,14 @@ export type AssetBinding =
       media?: "cover";
       hash?: string;
     }
+  | {
+      kind: "hibiki";
+      itemId: string;
+      fileId: string;
+      stream?: number;
+      trackId?: string;
+      hash: string;
+    }
   | { kind: "builtin"; name: "tick" | "reveal" | "answer" };
 export interface ResolvedAsset {
   id: string;

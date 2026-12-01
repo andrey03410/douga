@@ -214,6 +214,7 @@ async function bindingFile(userId: string, b: AssetBinding) {
       filePath: await builtin(b.name),
       posterPath: null,
     };
+  if (b.kind === "hibiki") throw new StudioError("HIBIKI_DISABLED");
   if (b.kind === "pool") {
     const a = await prisma.art.findFirst({ where: { id: b.assetId, userId } });
     if (!a) throw new StudioError("ASSET_NOT_FOUND");
@@ -292,7 +293,9 @@ export async function resolveAssets(
           ? `/api/arts/${row.id}`
           : binding.kind === "track"
             ? `/api/tracks/${row.id}/${binding.media === "cover" ? `cover?hash=${digest}` : "audio"}`
-            : `/api/studio/builtin/${binding.name}`;
+            : binding.kind === "builtin"
+              ? `/api/studio/builtin/${binding.name}`
+              : "";
       manifest[key] = {
         id: row.id,
         kind: row.kind as "image" | "video" | "audio",

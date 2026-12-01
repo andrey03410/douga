@@ -537,6 +537,18 @@ export const assetBindingSchema = z.discriminatedUnion("kind", [
       hash: opt(str),
     })
     .strict(),
+  // Task 39: a Hibiki library file by reference, pinned to exact bytes (sha256).
+  // stream + trackId: the video-only stream of an audio record's visual track.
+  z
+    .object({
+      kind: z.literal("hibiki"),
+      itemId: id,
+      fileId: id,
+      stream: opt(z.number().int().min(0).max(255)),
+      trackId: opt(id),
+      hash: z.string().regex(/^[a-f0-9]{64}$/),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal("builtin"),

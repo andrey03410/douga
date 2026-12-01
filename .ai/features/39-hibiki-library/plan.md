@@ -12,7 +12,7 @@
 - [x] **1. Клиент.** `src/server/hibiki/{config,client,schemas,sign}.ts`, `.env.example`.
   Тесты: подпись совпадает с эталоном Hibiki, subject из Kaname/локального логина,
   выключенная интеграция, разбор ответов, таймаут → `HIBIKI_UNAVAILABLE`.
-- [ ] **2. Привязка в SDK.** `packages/video` schema/types/context/compiler: `kind:"hibiki"`,
+- [x] **2. Привязка в SDK.** `packages/video` schema/types/context/compiler: `kind:"hibiki"`,
   сверка id/hash. Тесты SDK: валидная/невалидная привязка, mismatch.
 - [ ] **3. Разрешение и состояние.** `assets.ts` (references, resolveAssets), `content.ts`/
   `content-assets.ts` (`hibiki:<id>[:role]`), `refs.ts` (check/update). Тесты с поддельным
