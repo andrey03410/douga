@@ -250,6 +250,23 @@ export function watchMediaPath(token: string, fileName: string): string {
   return `/api/watch/${encodeURIComponent(token)}/media/${encodeURIComponent(fileName)}`;
 }
 
+/**
+ * Task 39: the plan without media whose bytes are gone at the source (a Hibiki record
+ * deleted after publication). Nodes and cards stay and draw without that media; a missing
+ * sound is not played; a backdrop drops the layer. The input plan is left untouched.
+ */
+export function withoutMedia(plan: CompiledVideo, hashes: ReadonlySet<string>): CompiledVideo {
+  if (!hashes.size) return plan;
+  const gone = (asset: ResolvedAsset) => !!asset.hash && hashes.has(asset.hash);
+  const next = structuredClone(plan);
+  next.audio = next.audio.filter((cue) => !gone(cue.asset));
+  for (const scene of next.scenes) {
+    for (const node of scene.nodes) if (node.media && gone(node.media.asset)) delete node.media;
+    if (scene.backdrop) scene.backdrop.layers = scene.backdrop.layers.filter((layer) => !gone(layer.media.asset));
+  }
+  return next;
+}
+
 export function rewritePlanMedia(
   plan: CompiledVideo,
   names: Record<string, WatchMediaName>,

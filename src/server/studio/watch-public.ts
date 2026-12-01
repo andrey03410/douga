@@ -3,13 +3,14 @@ import "server-only";
 import path from "node:path";
 import { prisma } from "@/lib/db";
 import type { CompiledVideo } from "@douga/video";
-import { rewritePlanMedia, type WatchMediaName, watchMediaPath } from "@douga/player/model";
+import { rewritePlanMedia, type WatchMediaName, watchMediaPath, withoutMedia } from "@douga/player/model";
 import { safeFile } from "./assets";
 import { streamStudioFile, studioMimeType } from "./http-media";
 import type { StudioFrozenRevision, StudioRemoteFile } from "./types";
 import { isRemoteFile, remoteExt } from "@/server/hibiki/files";
 import { hibikiSubject } from "@/server/hibiki/client";
 import { proxyHibikiFile } from "@/server/hibiki/proxy";
+import { missingPublicHashes } from "@/server/hibiki/snapshot-sources";
 
 const PUBLIC_FILE = /^[a-f0-9]{64}\.[a-z0-9]{1,8}$/i;
 const INDEX_LIMIT = 32;
@@ -26,6 +27,9 @@ interface SnapshotIndex {
   files: Map<string, { path: string; hash: string; remote?: StudioRemoteFile }>;
   /** Publication owner: Hibiki files are read on their behalf. */
   ownerId: string;
+  snapshotId: string;
+  /** What the Hibiki check needs: files and bindings of the snapshot. */
+  sources: Pick<StudioFrozenRevision, "files" | "document" | "resolvedDocument">;
 }
 
 /** A snapshot never changes after the freeze, so its parsed index is kept by id. */
@@ -57,7 +61,15 @@ function indexSnapshot(frozen: StudioFrozenRevision, ownerId: string): SnapshotI
       files.set(`${hash}${path.extname(file.path)}`, { path: file.path, hash });
     }
   }
-  return { title: frozen.document.title, plan, names, files, ownerId };
+  return {
+    title: frozen.document.title,
+    plan,
+    names,
+    files,
+    ownerId,
+    snapshotId: frozen.snapshotId,
+    sources: { files: frozen.files, document: frozen.document, resolvedDocument: frozen.resolvedDocument },
+  };
 }
 
 async function indexByToken(token: string): Promise<SnapshotIndex | null> {
@@ -82,7 +94,9 @@ async function indexByToken(token: string): Promise<SnapshotIndex | null> {
 export async function loadPublicWatch(token: string): Promise<PublicWatch> {
   const index = await indexByToken(token);
   if (!index) return { ok: false };
-  const plan = rewritePlanMedia(index.plan, index.names, token);
+  // P04: media deleted in Hibiki after publication is left out; the page keeps playing.
+  const missing = await missingPublicHashes(index.ownerId, index.snapshotId, index.sources);
+  const plan = rewritePlanMedia(withoutMedia(index.plan, missing), index.names, token);
   for (const face of plan.fonts ?? []) {
     face.src = watchMediaPath(token, `${face.hash}.ttf`);
     face.license = watchMediaPath(token, `${face.licenseHash}.txt`);

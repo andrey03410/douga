@@ -11,6 +11,7 @@ import {
   nextChapterFrame,
   previousChapterFrame,
   rewritePlanMedia,
+  withoutMedia,
   chapterAt,
   seekBySeconds,
   sharedAudioTagCount,
@@ -466,4 +467,33 @@ it("uses segment titles and boundaries as chapters for watch and the shared offl
     { frame: 0, label: "Вступление" },
     { frame: 30, label: "Эпизод 1" },
   ]);
+});
+
+describe("media missing at the source", () => {
+  it("drops the missing media from the plan; the rest still rewrites and plays", () => {
+    const scene = (nodes: CompiledScene["nodes"]): CompiledScene => ({
+      id: "s",
+      kind: "custom",
+      from: 0,
+      durationInFrames: 30,
+      background: "#000",
+      nodes,
+      phases: {},
+      transition: { type: "none", durationInFrames: 0 },
+    });
+    const video = plan({ audio: [cue({ hash })], scenes: [scene([videoNode()])] });
+    video.scenes[0].backdrop = {
+      layers: [{ from: 0, to: 30, media: structuredClone(video.scenes[0].nodes[0].media!) }],
+    } as never;
+    const withoutVideo = withoutMedia(video, new Set([hashB]));
+    expect(withoutVideo.scenes[0].nodes).toHaveLength(1);
+    expect(withoutVideo.scenes[0].nodes[0].media).toBeUndefined();
+    expect(withoutVideo.scenes[0].backdrop?.layers).toEqual([]);
+    expect(withoutVideo.audio).toHaveLength(1);
+    expect(video.scenes[0].nodes[0].media).toBeDefined();
+    const rewritten = rewritePlanMedia(withoutVideo, { [hash]: { file: `${hash}.m4a` } }, "t");
+    expect(rewritten.audio[0].asset.src).toBe(watchMediaPath("t", `${hash}.m4a`));
+    expect(withoutMedia(video, new Set([hash])).audio).toEqual([]);
+    expect(withoutMedia(video, new Set())).toEqual(video);
+  });
 });
