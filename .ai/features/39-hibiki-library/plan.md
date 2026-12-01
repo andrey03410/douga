@@ -9,7 +9,7 @@
 
 ## Задачи
 
-- [ ] **1. Клиент.** `src/server/hibiki/{config,client,schemas,sign}.ts`, `.env.example`.
+- [x] **1. Клиент.** `src/server/hibiki/{config,client,schemas,sign}.ts`, `.env.example`.
   Тесты: подпись совпадает с эталоном Hibiki, subject из Kaname/локального логина,
   выключенная интеграция, разбор ответов, таймаут → `HIBIKI_UNAVAILABLE`.
 - [ ] **2. Привязка в SDK.** `packages/video` schema/types/context/compiler: `kind:"hibiki"`,
