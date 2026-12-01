@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { absPath, removePath } from "@/lib/storage";
 import { compiledMediaUsages, createVideoDocument } from "@douga/video";
 import * as studio from "@/server/studio";
+import { settleHibikiUses } from "@/server/hibiki/uses";
 import type { FakeHibiki } from "@/test/fake-hibiki";
 import { enableHibiki, hibikiMedia, startHibikiLibrary } from "@/test/hibiki-fixture";
 
@@ -16,6 +17,7 @@ beforeAll(async () => {
   owner = (await prisma.user.create({ data: { email: `hibiki-snap-${randomUUID()}@test.local`, passwordHash: "x" } })).id;
 });
 afterAll(async () => {
+  await settleHibikiUses();
   await fake.stop();
   for (const row of await studio.listStudioProjects(owner).catch(() => [])) {
     await studio.unpublishStudioProject(owner, row.id).catch(() => {});

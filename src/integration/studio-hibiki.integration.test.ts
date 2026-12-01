@@ -6,6 +6,7 @@ import { absPath, removePath } from "@/lib/storage";
 import { compiledMediaUsages, createVideoDocument, type VideoDocument } from "@douga/video";
 import * as studio from "@/server/studio";
 import { checkStudioHibikiRefs, updateStudioHibikiRefs } from "@/server/hibiki/project-refs";
+import { settleHibikiUses } from "@/server/hibiki/uses";
 import type { FakeHibiki } from "@/test/fake-hibiki";
 import { enableHibiki, startHibikiLibrary } from "@/test/hibiki-fixture";
 
@@ -17,6 +18,7 @@ beforeAll(async () => {
   owner = (await prisma.user.create({ data: { email: `hibiki-${randomUUID()}@test.local`, passwordHash: "x" } })).id;
 });
 afterAll(async () => {
+  await settleHibikiUses();
   await fake.stop();
   for (const row of await studio.listStudioProjects(owner).catch(() => [])) await studio.deleteStudioProject(owner, row.id).catch(() => {});
   await prisma.hibikiUseSync.deleteMany({ where: { userId: owner } });
@@ -43,6 +45,8 @@ const codes = (p: studio.StudioProjectView) => p.validation.diagnostics.map((d) 
 
 describe("hibiki references in the studio", () => {
   it("short form resolves hibiki:<id> by field role, pins files and copies nothing", async () => {
+    // The active-window cache is keyed by bytes; drop it so the analysis really runs.
+    await prisma.studioAnalysis.deleteMany({ where: { key: { startsWith: fake.hash("fA1") } } });
     const created = await topProject();
     const project = await studio.setStudioContent(owner, created.id, {
       expectedVersion: created.version,

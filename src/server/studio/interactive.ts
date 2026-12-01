@@ -1,6 +1,7 @@
 import { assertRoom } from "@/server/kaname-usage";
 import { freshUser, kanameEnabled } from "@/server/kaname";
 import "server-only";
+import { queueHibikiUses } from "@/server/hibiki/uses";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -158,7 +159,7 @@ async function startStills(userId: string, projectId: string, revision: number):
 }
 
 /** Publish the latest saved revision as an interactive snapshot, or move the link onto it. */
-export async function publishInteractive(
+async function publishInteractiveUnsynced(
   userId: string,
   projectId: string,
   raw: PublishInteractiveInput = {},
@@ -260,7 +261,7 @@ export async function publishInteractive(
   return view;
 }
 
-export async function unpublishInteractive(
+async function unpublishInteractiveUnsynced(
   userId: string,
   projectId: string,
 ): Promise<{ removed: boolean; projectId: string }> {
@@ -461,4 +462,18 @@ export async function interactiveFileResponse(token: string, fileName: string, r
   } catch {
     return new Response(null, { status: 404 });
   }
+}
+
+/** Task 39: tells Hibiki about the project's records after a successful change. */
+export async function publishInteractive(userId: string, projectId: string, raw: PublishInteractiveInput = {}): Promise<InteractivePublicationView> {
+  const result = await publishInteractiveUnsynced(userId, projectId, raw);
+  queueHibikiUses(userId, projectId);
+  return result;
+}
+
+/** Task 39: tells Hibiki about the project's records after a successful change. */
+export async function unpublishInteractive(userId: string, projectId: string): Promise<{ removed: boolean; projectId: string }> {
+  const result = await unpublishInteractiveUnsynced(userId, projectId);
+  queueHibikiUses(userId, projectId);
+  return result;
 }

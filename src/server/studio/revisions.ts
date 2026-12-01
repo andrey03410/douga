@@ -21,6 +21,7 @@ import { parseVideoDocument, type VideoDocument } from "@douga/video";
 import { reconcileSource } from "./sources";
 import { StudioError } from "./errors";
 import { verifyTypographyFonts } from "./typography-fonts";
+import { queueHibikiUses } from "@/server/hibiki/uses";
 import { isRemoteFile, localBytes } from "@/server/hibiki/files";
 import {
   freezeStudioProjectSchema,
@@ -218,6 +219,7 @@ export async function freezeStudioProject(
       return frozen;
     });
     if (directory && !persisted) await cleanupDirectory(directory);
+    if (directory) queueHibikiUses(userId, id);
     return frozen;
   } catch (error) {
     if (directory) await cleanupDirectory(directory);

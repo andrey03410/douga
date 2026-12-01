@@ -39,6 +39,7 @@ import {
   runtime,
 } from "./assets";
 import { reconcileSource } from "./sources";
+import { queueHibikiUses } from "@/server/hibiki/uses";
 import { StudioError } from "./errors";
 import { getStudioPreset } from "./queries";
 import {
@@ -411,6 +412,7 @@ async function createFromDocument(
       return value;
     });
     if (saved.id !== id) await cleanupDirectory(`studio/${userId}/${id}`);
+    else queueHibikiUses(userId, id);
     return saved;
   } catch (e) {
     await cleanupDirectory(`studio/${userId}/${id}`);
@@ -630,7 +632,7 @@ async function writeDraft(
   const result = await evaluate(userId, value);
   if (options.requireReady && !result.validation.ready)
     throw new StudioError("VALIDATION_FAILED", result.validation.diagnostics);
-  return prisma.$transaction(async (db) => {
+  const saved = await prisma.$transaction(async (db) => {
     await owned(userId, id, db);
     const old = await replay<StudioProjectView>(
       db,
@@ -675,6 +677,8 @@ async function writeDraft(
     await receipt(db, userId, input.idempotencyKey, request, saved);
     return saved;
   });
+  queueHibikiUses(userId, id);
+  return saved;
 }
 async function commit(
   userId: string,
@@ -764,6 +768,7 @@ async function commit(
       return saved;
     });
     if (!persisted) await cleanupDirectory(directory);
+    queueHibikiUses(userId, id);
     return saved;
   } catch (e) {
     await cleanupDirectory(directory);
@@ -828,6 +833,7 @@ export async function deleteStudioProject(
   });
   await cleanupDirectory(`studio/${userId}/${id}`);
   await cleanupDirectory(`studio-exports/${userId}/${id}`);
+  queueHibikiUses(userId, id);
   return result;
 }
 export const copyStudioProjectSchema = z
