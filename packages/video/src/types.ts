@@ -231,6 +231,7 @@ export type AssetBinding =
       stream?: number;
       trackId?: string;
       hash: string;
+      role?: "sound" | "video";
     }
   | { kind: "builtin"; name: "tick" | "reveal" | "answer" };
 export interface ResolvedAsset {

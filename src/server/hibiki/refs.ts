@@ -44,11 +44,12 @@ export function collectHibikiBindings(value: unknown): [string, HibikiBinding][]
   );
 }
 
-const fileBinding = (item: ConsumerItem, file: ConsumerFile): HibikiBinding => ({
+const fileBinding = (item: ConsumerItem, file: ConsumerFile, role: "sound" | "video"): HibikiBinding => ({
   kind: "hibiki",
   itemId: item.id,
   fileId: file.fileId,
   hash: file.hash,
+  role,
 });
 
 /** The visual track, else the main file of a video record. */
@@ -61,8 +62,9 @@ function visualBinding(item: ConsumerItem): HibikiBinding | null {
       ...(item.visual.streamIndex !== null ? { stream: item.visual.streamIndex } : {}),
       trackId: item.visual.trackId,
       hash: item.visual.hash,
+      role: "video",
     };
-  if (item.preferred?.kind === "video") return fileBinding(item, item.preferred);
+  if (item.preferred?.kind === "video") return fileBinding(item, item.preferred, "video");
   return null;
 }
 
@@ -77,7 +79,7 @@ export function bindingForItem(item: ConsumerItem, role: HibikiRole, path = "hib
   if (role === "sound") {
     if (item.preferred.hasAudio === false)
       contentFailure("ASSET_KIND_MISMATCH", path, `В основном файле записи Hibiki «${item.title}» нет звука.`);
-    return fileBinding(item, item.preferred);
+    return fileBinding(item, item.preferred, "sound");
   }
   const visual = visualBinding(item);
   if (!visual) contentFailure("HIBIKI_NO_VIDEO", path, `У записи Hibiki «${item.title}» нет видео и видеоряда.`);
@@ -111,9 +113,12 @@ export async function hibikiContentResolver(
       const role = w.ref.role ?? (audioChannel ? "sound" : "visual");
       if (audioChannel && role === "visual")
         contentFailure("ASSET_KIND_MISMATCH", w.path, "Видеоряд без звука нельзя назначить звуком.");
-      const binding = bindingForItem(item, role, w.path);
       if (!audioChannel && role === "sound" && item.preferred?.kind !== "video")
         contentFailure("ASSET_KIND_MISMATCH", w.path, `Запись Hibiki «${item.title}» — аудио, а не видео.`);
+      // `hibiki:<id>:sound` in a visual field: the main video file, used as video.
+      const binding = !audioChannel && role === "sound"
+        ? fileBinding(item, item.preferred!, "video")
+        : bindingForItem(item, role, w.path);
       resolved.set(`${w.id}\n${w.channel}`, binding);
       titles.set(w.id, item.title);
     }

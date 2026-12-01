@@ -4,6 +4,7 @@ import { StudioError } from "@/server/studio/errors";
 import { owned } from "@/server/studio/shared";
 import { rebindStudioDraft, view } from "@/server/studio/projects";
 import type { StudioProjectView } from "@/server/studio/types";
+import { collectVideoAssetUses, videoDocumentSchema, type VideoAssetUse } from "@douga/video";
 import { hibikiEnabled } from "./config";
 import { hibikiClient, hibikiSubject } from "./client";
 import { bindingForItem, collectHibikiBindings, hibikiUse, type HibikiBinding } from "./refs";
@@ -33,12 +34,21 @@ function pinnedDuration(binding: HibikiBinding, item: ConsumerItem | null) {
   return item.files.find((f) => f.fileId === binding.fileId)?.duration ?? null;
 }
 
-/** The current source for the same role as the pinned file. */
-export function rebinding(binding: HibikiBinding, item: ConsumerItem): HibikiBinding {
-  const old = item.files.find((f) => f.fileId === binding.fileId);
-  const visualRole = !!binding.trackId || binding.stream !== undefined ||
-    (old?.kind === "video" && item.preferred?.kind !== "video");
-  return bindingForItem(item, visualRole ? "visual" : "sound", "bindings");
+/**
+ * How the link is used: the role stored at creation, else what the document does with
+ * the key (sound fields vs. visual fields), else a visual track/stream means video.
+ */
+export function bindingRole(binding: HibikiBinding, uses?: Set<VideoAssetUse>): "sound" | "video" {
+  if (binding.role) return binding.role;
+  if (binding.trackId || binding.stream !== undefined) return "video";
+  if (uses?.has("sound") && !uses.has("video")) return "sound";
+  if (uses?.has("video") && !uses.has("sound")) return "video";
+  return "sound";
+}
+
+/** The current source of the record for the same role. */
+export function rebinding(binding: HibikiBinding, item: ConsumerItem, uses?: Set<VideoAssetUse>): HibikiBinding {
+  return bindingForItem(item, bindingRole(binding, uses) === "video" ? "visual" : "sound", "bindings");
 }
 
 function editable(project: StudioProjectView) {
@@ -58,7 +68,10 @@ async function states(userId: string, entries: [string, HibikiBinding][]): Promi
 /** State of every Hibiki link of the editable document (draft, else head). */
 export async function checkStudioHibikiRefs(userId: string, projectId: string) {
   const project = await view(await owned(userId, projectId));
-  const entries = collectHibikiBindings(editable(project));
+  const document = editable(project);
+  const parsed = videoDocumentSchema.safeParse(document);
+  const uses = parsed.success ? collectVideoAssetUses(parsed.data) : new Map<string, Set<VideoAssetUse>>();
+  const entries = collectHibikiBindings(document);
   if (hibikiEnabled()) await flushHibikiUses(userId);
   const answer = entries.length ? await states(userId, entries) : [];
   const refs: HibikiRefView[] = entries.map(([key, binding], index) => {
@@ -75,7 +88,7 @@ export async function checkStudioHibikiRefs(userId: string, projectId: string) {
     let next: HibikiBinding | undefined;
     if (state.status === "replaced" && item)
       try {
-        next = rebinding(binding, item);
+        next = rebinding(binding, item, uses.get(key));
       } catch {
         next = undefined;
       }

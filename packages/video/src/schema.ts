@@ -547,6 +547,8 @@ export const assetBindingSchema = z.discriminatedUnion("kind", [
       stream: opt(z.number().int().min(0).max(255)),
       trackId: opt(id),
       hash: z.string().regex(/^[a-f0-9]{64}$/),
+      // How the document uses the record; "Обновить" picks the new source for this role.
+      role: opt(z.enum(["sound", "video"])),
     })
     .strict(),
   z

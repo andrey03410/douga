@@ -43,3 +43,19 @@ describe("hibiki binding", () => {
     expect(compileVideo(d, manifest("item-1", "c".repeat(64))).diagnostics[0].code).toBe("ASSET_HASH_MISMATCH");
   });
 });
+
+describe("asset uses", () => {
+  it("lists only keys the document uses, with their role, and accepts a stored role", async () => {
+    const { collectVideoAssetUses } = await import("./index");
+    const d = top();
+    d.bindings.song = { kind: "hibiki", itemId: "i", fileId: "f", hash: HASH, role: "sound" };
+    d.bindings.op = { kind: "hibiki", itemId: "i", fileId: "v", hash: HASH, role: "video" };
+    d.bindings.orphan = { kind: "hibiki", itemId: "i", fileId: "o", hash: HASH };
+    d.source.participants[0].media = { audio: "song", visual: "op" };
+    expect(parseVideoDocument(d).bindings.song).toMatchObject({ role: "sound" });
+    const uses = collectVideoAssetUses(d);
+    expect([...uses.get("song")!]).toEqual(["sound"]);
+    expect([...uses.get("op")!]).toEqual(["video"]);
+    expect(uses.has("orphan")).toBe(false);
+  });
+});

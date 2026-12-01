@@ -62,12 +62,12 @@ describe("hibiki references in the studio", () => {
     expect(project.validation.ready).toBe(true);
     const doc = editable(project);
     const p1 = doc.source.participants.find((p) => p.id === "p1")!;
-    expect(doc.bindings[p1.media!.audio!]).toEqual({ kind: "hibiki", itemId: "song", fileId: "fA1", hash: fake.hash("fA1") });
-    expect(doc.bindings[p1.media!.visual!]).toEqual({ kind: "hibiki", itemId: "song", fileId: "fV2", stream: 0, trackId: "t1", hash: fake.hash("fV2") });
+    expect(doc.bindings[p1.media!.audio!]).toEqual({ kind: "hibiki", itemId: "song", fileId: "fA1", hash: fake.hash("fA1"), role: "sound" });
+    expect(doc.bindings[p1.media!.visual!]).toEqual({ kind: "hibiki", itemId: "song", fileId: "fV2", stream: 0, trackId: "t1", hash: fake.hash("fV2"), role: "video" });
     const p2 = doc.source.participants.find((p) => p.id === "p2")!;
     // P06: the record title becomes the label of a new participant.
     expect(p2.label).toBe("Clip");
-    expect(doc.bindings[p2.media!.visual!]).toEqual({ kind: "hibiki", itemId: "clip", fileId: "fV1", hash: fake.hash("fV1") });
+    expect(doc.bindings[p2.media!.visual!]).toEqual({ kind: "hibiki", itemId: "clip", fileId: "fV1", hash: fake.hash("fV1"), role: "video" });
     const sources = [...compiledMediaUsages(project.plan!)].map((u) => u.asset.src);
     expect(sources).toContain("/api/hibiki/files/fA1");
     expect(sources).toContain("/api/hibiki/files/fV2?stream=0");
@@ -151,5 +151,65 @@ describe("hibiki references in the studio", () => {
     doc.bindings.raw = { kind: "hibiki", itemId: "plain", fileId: "fA3", hash: "0".repeat(64) };
     project = await studio.saveStudioDraft(owner, created.id, { expectedVersion: project.version, document: doc });
     expect(codes(project)).toContain("error:ASSET_HASH_MISMATCH");
+  });
+});
+
+describe("updating replaced links keeps the role the document uses", () => {
+  async function withVideoRecord(id: string, preferred: string, files: string[]) {
+    fake.addItem("local-login", { id, title: id, kind: "video", duration: 3, preferredFileId: preferred, fileIds: files, visual: null });
+    return () => fake.library("local-login").items.delete(id);
+  }
+
+  it("a video record used as sound moves to the new audio main file", async () => {
+    const drop = await withVideoRecord("mv", "fV1", ["fV1", "fA2"]);
+    try {
+      const created = await topProject();
+      const project = await studio.setStudioContent(owner, created.id, {
+        expectedVersion: created.version,
+        content: { kind: "top", mode: "merge", participants: [{ id: "p1", label: "x", rank: 1, audioAssetId: "hibiki:mv" }] },
+      });
+      const key = editable(project).source.participants[0].media!.audio!;
+      expect(editable(project).bindings[key]).toMatchObject({ fileId: "fV1", role: "sound" });
+      fake.library("local-login").items.get("mv")!.preferredFileId = "fA2";
+      const update = await updateStudioHibikiRefs(owner, project.id);
+      expect(update.skipped).toEqual([]);
+      expect(update.updated).toEqual([{ key, from: "fV1", to: "fA2" }]);
+    } finally {
+      drop();
+    }
+  });
+
+  it("a video link pinned to a main file moves to a soundless new main file", async () => {
+    const drop = await withVideoRecord("silent", "fV1", ["fV1", "fV2"]);
+    try {
+      const created = await topProject();
+      const project = await studio.setStudioContent(owner, created.id, {
+        expectedVersion: created.version,
+        content: { kind: "top", mode: "merge", participants: [{ id: "p1", label: "x", rank: 1, visualAssetId: "hibiki:silent" }] },
+      });
+      const key = editable(project).source.participants[0].media!.visual!;
+      expect(editable(project).bindings[key]).toMatchObject({ fileId: "fV1", role: "video" });
+      fake.library("local-login").items.get("silent")!.preferredFileId = "fV2";
+      const update = await updateStudioHibikiRefs(owner, project.id);
+      expect(update.updated).toEqual([{ key, from: "fV1", to: "fV2" }]);
+    } finally {
+      drop();
+    }
+  });
+
+  it("a legacy binding without role takes the role from its use in the document", async () => {
+    const drop = await withVideoRecord("legacy", "fV1", ["fV1", "fA2"]);
+    try {
+      const created = await topProject();
+      const doc = editable(created);
+      doc.source.participants[0].media = { audio: "old" };
+      doc.bindings.old = { kind: "hibiki", itemId: "legacy", fileId: "fV1", hash: fake.hash("fV1") };
+      const saved = await studio.saveStudioDraft(owner, created.id, { expectedVersion: created.version, document: doc });
+      fake.library("local-login").items.get("legacy")!.preferredFileId = "fA2";
+      const update = await updateStudioHibikiRefs(owner, saved.id);
+      expect(update.updated).toEqual([{ key: "old", from: "fV1", to: "fA2" }]);
+    } finally {
+      drop();
+    }
   });
 });

@@ -52,8 +52,8 @@ it("searches Hibiki for the Media panel with artwork and preview URLs", async ()
       previewUrl: "/api/hibiki/files/fA1",
       visualPreviewUrl: "/api/hibiki/files/fV2?stream=0",
       bindings: {
-        sound: { kind: "hibiki", itemId: "song", fileId: "fA1", hash: fake.hash("fA1") },
-        visual: { kind: "hibiki", itemId: "song", fileId: "fV2", stream: 0, trackId: "t1", hash: fake.hash("fV2") },
+        sound: { kind: "hibiki", itemId: "song", fileId: "fA1", hash: fake.hash("fA1"), role: "sound" },
+        visual: { kind: "hibiki", itemId: "song", fileId: "fV2", stream: 0, trackId: "t1", hash: fake.hash("fV2"), role: "video" },
       },
     }),
   ]);

@@ -151,7 +151,7 @@ function sameBinding(a: AssetBinding | undefined, b: AssetBinding): boolean {
   if (a.kind === "pool" && b.kind === "pool") return a.assetId === b.assetId;
   if (a.kind === "hibiki" && b.kind === "hibiki")
     return a.itemId === b.itemId && a.fileId === b.fileId && a.stream === b.stream &&
-      a.trackId === b.trackId && a.hash === b.hash;
+      a.trackId === b.trackId && a.hash === b.hash && a.role === b.role;
   return false;
 }
 function contentBinding(
