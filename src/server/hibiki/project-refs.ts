@@ -9,7 +9,7 @@ import { hibikiEnabled } from "./config";
 import { hibikiClient, hibikiSubject } from "./client";
 import { bindingForItem, collectHibikiBindings, hibikiUse, type HibikiBinding } from "./refs";
 import type { ConsumerItem, RefState } from "./schemas";
-import { flushHibikiUses } from "./uses";
+import { kickHibikiUsesFlush } from "./uses";
 
 export type HibikiRefStatus = "ok" | "replaced" | "missing" | "unavailable" | "disabled";
 export interface HibikiRefView {
@@ -72,7 +72,8 @@ export async function checkStudioHibikiRefs(userId: string, projectId: string) {
   const parsed = videoDocumentSchema.safeParse(document);
   const uses = parsed.success ? collectVideoAssetUses(parsed.data) : new Map<string, Set<VideoAssetUse>>();
   const entries = collectHibikiBindings(document);
-  if (hibikiEnabled()) await flushHibikiUses(userId);
+  // Pending use marks are resent in the background: the check never waits for them.
+  kickHibikiUsesFlush(userId);
   const answer = entries.length ? await states(userId, entries) : [];
   const refs: HibikiRefView[] = entries.map(([key, binding], index) => {
     const base = {

@@ -72,6 +72,11 @@ export class FakeHibiki {
   /** "down": every request 503; "slow": answer after `delayMs`. */
   mode: "ok" | "down" | "slow" = "ok";
   delayMs = 0;
+  /** Delay only requests whose path matches (independent of `mode`). */
+  slowPaths: RegExp | null = null;
+  /** Highest number of simultaneous requests seen per path (without query). */
+  readonly maxInflight = new Map<string, number>();
+  private inflight = new Map<string, number>();
   private server: Server | null = null;
   url = "";
 
@@ -191,8 +196,12 @@ export class FakeHibiki {
     const url = new URL(req.url ?? "/", "http://fake");
     const record: FakeRequest = { method: req.method ?? "GET", path: url.pathname + url.search, headers: req.headers };
     this.requests.push(record);
+    const now = (this.inflight.get(url.pathname) ?? 0) + 1;
+    this.inflight.set(url.pathname, now);
+    this.maxInflight.set(url.pathname, Math.max(now, this.maxInflight.get(url.pathname) ?? 0));
+    res.once("close", () => this.inflight.set(url.pathname, (this.inflight.get(url.pathname) ?? 1) - 1));
     if (this.mode === "down") return this.error(res, 503, "kaname_unavailable");
-    if (this.mode === "slow") await new Promise((r) => setTimeout(r, this.delayMs));
+    if (this.mode === "slow" || this.slowPaths?.test(url.pathname)) await new Promise((r) => setTimeout(r, this.delayMs));
     if (!url.pathname.startsWith(PREFIX + "/")) return this.error(res, 404, "not_found");
     const rest = url.pathname.slice(PREFIX.length + 1).split("/");
     if (rest[0] === "files") return this.file(req, res, url, rest);

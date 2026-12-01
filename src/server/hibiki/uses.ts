@@ -58,12 +58,12 @@ async function usesPayload(userId: string, projectId: string) {
 }
 
 /**
- * Tells Hibiki which records the project uses (`PUT …/uses`, empty or deleted → `DELETE`).
- * Never throws: a failure stays in HibikiUseSync and is retried by the next sync.
+ * One sync of one project: `PUT …/uses`, or `DELETE` when empty or deleted.
+ * Never throws: a failure stays in HibikiUseSync and is retried later.
+ * Always runs through `enqueue`, so one project is never synced twice at once.
  */
-export async function syncHibikiUses(userId: string, projectId: string, options: { flush?: boolean } = {}) {
+async function syncOnce(userId: string, projectId: string) {
   if (!hibikiEnabled()) return;
-  if (options.flush !== false) await flushHibikiUses(userId, projectId);
   const row = await prisma.hibikiUseSync.findUnique({ where: { projectId } });
   if (row && row.userId !== userId) return; // Never speak about another account's project.
   const payload = await usesPayload(userId, projectId);
@@ -95,7 +95,30 @@ export async function syncHibikiUses(userId: string, projectId: string, options:
   }
 }
 
-/** Resend what Hibiki has not received yet (oldest first, a bounded batch). */
+/** Per-project chain: every sync of a project, direct or a resend, runs strictly in turn. */
+const queue = new Map<string, Promise<void>>();
+/** Background resends that are still looking up their pending rows. */
+const kicks = new Set<Promise<void>>();
+
+function enqueue(userId: string, projectId: string): Promise<void> {
+  const next = (queue.get(projectId) ?? Promise.resolve())
+    .then(() => syncOnce(userId, projectId))
+    .catch((error) => console.error("Hibiki use sync failed", error));
+  queue.set(projectId, next);
+  void next.then(() => {
+    if (queue.get(projectId) === next) queue.delete(projectId);
+  });
+  return next;
+}
+
+/** Sync one project now (after earlier syncs of it) and wait; resends of others run in the background. */
+export async function syncHibikiUses(userId: string, projectId: string) {
+  if (!hibikiEnabled()) return;
+  kickHibikiUsesFlush(userId, projectId);
+  await enqueue(userId, projectId);
+}
+
+/** Resend what Hibiki has not received yet (oldest first, a bounded batch); waits for it. */
 export async function flushHibikiUses(userId: string, except?: string) {
   if (!hibikiEnabled()) return;
   const rows = await prisma.hibikiUseSync.findMany({
@@ -103,24 +126,25 @@ export async function flushHibikiUses(userId: string, except?: string) {
     orderBy: { updatedAt: "asc" },
     take: FLUSH_BATCH,
   });
-  for (const row of rows) await syncHibikiUses(userId, row.projectId, { flush: false });
+  await Promise.all(rows.map((row) => enqueue(userId, row.projectId)));
 }
 
-const queue = new Map<string, Promise<void>>();
+/** Start a resend without waiting for it (links check, every project change). */
+export function kickHibikiUsesFlush(userId: string, except?: string): void {
+  if (!hibikiEnabled()) return;
+  const kick = flushHibikiUses(userId, except).catch((error) => console.error("Hibiki use resend failed", error));
+  kicks.add(kick);
+  void kick.then(() => kicks.delete(kick));
+}
 
 /** Fire-and-forget after a project change: saves never wait for or fail on Hibiki. */
 export function queueHibikiUses(userId: string, projectId: string): void {
   if (!hibikiEnabled()) return;
-  const next = (queue.get(projectId) ?? Promise.resolve())
-    .then(() => syncHibikiUses(userId, projectId))
-    .catch((error) => console.error("Hibiki use sync failed", error));
-  queue.set(projectId, next);
-  void next.then(() => {
-    if (queue.get(projectId) === next) queue.delete(projectId);
-  });
+  kickHibikiUsesFlush(userId, projectId);
+  void enqueue(userId, projectId);
 }
 
-/** Test seam: wait until every queued sync has finished. */
+/** Test seam: wait until every queued sync and background resend has finished. */
 export async function settleHibikiUses() {
-  while (queue.size) await Promise.all([...queue.values()]);
+  while (queue.size || kicks.size) await Promise.all([...queue.values(), ...kicks]);
 }

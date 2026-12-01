@@ -5,7 +5,7 @@ import { removePath } from "@/lib/storage";
 import { createVideoDocument } from "@douga/video";
 import * as studio from "@/server/studio";
 import { checkStudioHibikiRefs } from "@/server/hibiki/project-refs";
-import { settleHibikiUses } from "@/server/hibiki/uses";
+import { queueHibikiUses, settleHibikiUses } from "@/server/hibiki/uses";
 import type { FakeHibiki } from "@/test/fake-hibiki";
 import { enableHibiki, startHibikiLibrary } from "@/test/hibiki-fixture";
 
@@ -31,6 +31,7 @@ beforeEach(() => enableHibiki(fake));
 afterEach(() => {
   vi.unstubAllEnvs();
   fake.mode = "ok";
+  fake.slowPaths = null;
 });
 
 async function created(title = "Цундере") {
@@ -96,9 +97,30 @@ describe("Hibiki use marks", () => {
     expect(pending.lastError).toBe("HIBIKI_UNAVAILABLE");
     expect(marks(project.id)).toBeUndefined();
     fake.mode = "ok";
-    // hibiki_refs_check (and every later sync) sends what is still pending first.
+    // hibiki_refs_check (and every later sync) sends what is still pending, in the background.
     await checkStudioHibikiRefs(owner, project.id);
+    await settleHibikiUses();
     expect(marks(project.id)!.uses).toEqual([{ itemId: "plain", fileId: "fA3" }]);
     expect(await prisma.hibikiUseSync.findUniqueOrThrow({ where: { projectId: project.id } })).toMatchObject({ pending: false, attempts: 0, lastError: null });
+  });
+
+  it("does not make the links check wait for resending, and never syncs one project twice at once", async () => {
+    const pending = await created("Медленно");
+    const draft = { ...pending.document, bindings: { ...pending.document.bindings, raw: { kind: "hibiki" as const, itemId: "plain", fileId: "fA3", hash: fake.hash("fA3") } } };
+    fake.mode = "down";
+    await studio.saveStudioDraft(owner, pending.id, { expectedVersion: pending.version, document: draft });
+    await settleHibikiUses();
+    fake.mode = "ok";
+    fake.slowPaths = /\/uses$/;
+    fake.delayMs = 800;
+    const other = await created("Проверка");
+    const started = Date.now();
+    await checkStudioHibikiRefs(owner, other.id);
+    expect(Date.now() - started).toBeLessThan(500);
+    // A second trigger for the same project while the first resend is still running.
+    queueHibikiUses(owner, pending.id);
+    await settleHibikiUses();
+    expect(fake.maxInflight.get(`/internal/consumer/v1/projects/${pending.id}/uses`)).toBe(1);
+    expect(marks(pending.id)!.uses).toEqual([{ itemId: "plain", fileId: "fA3" }]);
   });
 });
