@@ -35,6 +35,8 @@ const id = z
     (v) => !["__proto__", "prototype", "constructor"].includes(v),
     "Reserved identifier",
   );
+// Hibiki ids end up in URL paths: only URL-safe characters.
+const hibikiId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, "Hibiki ids are [A-Za-z0-9_-]{1,200}");
 const str = z.string();
 const color = z
   .string()
@@ -542,10 +544,10 @@ export const assetBindingSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("hibiki"),
-      itemId: id,
-      fileId: id,
+      itemId: hibikiId,
+      fileId: hibikiId,
       stream: opt(z.number().int().min(0).max(255)),
-      trackId: opt(id),
+      trackId: opt(hibikiId),
       hash: z.string().regex(/^[a-f0-9]{64}$/),
       // How the document uses the record; "Обновить" picks the new source for this role.
       role: opt(z.enum(["sound", "video"])),

@@ -29,6 +29,11 @@ describe("hibiki binding", () => {
       { kind: "hibiki", itemId: "item-1", fileId: "f1", hash: "nothex" },
       { kind: "hibiki", itemId: "item-1", fileId: "f1", hash: HASH, stream: -1 },
       { kind: "hibiki", itemId: "item-1", fileId: "f1", hash: HASH, src: "http://x" },
+      { kind: "hibiki", itemId: "item-1", fileId: "../f1", hash: HASH },
+      { kind: "hibiki", itemId: "item 1", fileId: "f1", hash: HASH },
+      { kind: "hibiki", itemId: "item-1", fileId: "f1?x=1", hash: HASH },
+      { kind: "hibiki", itemId: "item-1", fileId: "f1", trackId: "t/1", hash: HASH },
+      { kind: "hibiki", itemId: "i".repeat(201), fileId: "f1", hash: HASH },
     ]) {
       (d.bindings as Record<string, unknown>).op = binding;
       expect(() => parseVideoDocument(d)).toThrow();
