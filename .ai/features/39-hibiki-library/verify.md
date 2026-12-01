@@ -86,6 +86,27 @@ FLAC/MP3/MP4 с разметкой как в медиатеке andrey (студ
 - `video_asset_inspect` осматривает только пул; турниры по трекам Hibiki — отдельной задачей.
 - Удаление аккаунта Douga не снимает его отметки в Hibiki.
 
+## Выпуск (01.12.2026)
+
+- **Ключ:** `link_sites.py douga hibiki` → `enable-site.py douga --activate`. В `/srv/friends/env/douga.env`
+  появились `HIBIKI_URL=http://hibiki:8790`, `HIBIKI_SERVICE_TOKEN` (совпадает с `CONSUMER_DOUGA_TOKEN`
+  Hibiki), `HIBIKI_PUBLIC_URL=https://zaznast2.fvds.ru:8443`.
+- **Caddy:** блок 8444 закрывает `/internal/*` (`handle @internal { respond 404 }`), снаружи 404.
+- **Hibiki 31** выкачен первым: `e0ec099`, [Production](https://github.com/andrey03410/hibiki/actions/runs/46687698411).
+- **Выкладка Douga:** `e1cdd3cb7166bc511f25ae18304747b5a8b9493b`,
+  [Production](https://github.com/andrey03410/douga/actions/runs/46688536237) — image и deploy success,
+  `friends-douga-1` healthy, таблица `HibikiUseSync` создана.
+- **Проверки после выкладки** (только чтение, без новых сеансов):
+  - HTTPS 8444: `/` 200; `/api/hibiki/files/…` без входа — 401.
+  - Из контейнера Douga с ключом из его env от лица andrey: поиск 200, 1052 тега, 27 плейлистов.
+  - Вкладка «Hibiki» в студии в браузере не открывалась: во встроенном браузере нет входа владельца,
+    а пароли агент не вводит. Это остаётся в «Что посмотреть руками».
+- **Образы:**
+  - Перед выкладкой Douga было 2,8 ГБ свободно, после неё — 1018 МБ (99 %).
+  - По указанию владельца «старые образы сразу удаляй» удалён и прежний `fc3d86d0`, для отката он скачивается из GHCR.
+  - Итог: 3,0 ГБ свободно, образов приложений 4 — по одному на запущенный контейнер.
+  - Откат: `bash release.sh douga fc3d86d0f3177abfabbadecef2de33258bb782fa`. Сначала нужно освободить ≈1,5 ГБ.
+
 ## Что посмотреть руками
 
 - [ ] Студия → «Открыть медиа» → «Hibiki»: поиск по своей медиатеке, прослушивание, копирование привязки.
