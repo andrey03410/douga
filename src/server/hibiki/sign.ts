@@ -29,3 +29,16 @@ export function signedFileUrl(
   const signature = hibikiSignature(token, HIBIKI_CONSUMER, subject, path, expires);
   return `${url}${path}?c=${HIBIKI_CONSUMER}&s=${encodeURIComponent(subject)}&e=${expires}&g=${signature}`;
 }
+
+/** Logs keep the path of a signed URL but never its query (subject, expiry, signature). */
+export const redactSignedUrls = (text: string) =>
+  text.replace(/(https?:\/\/[^\s"'<>?]+)\?[^\s"'<>]*/g, "$1?<redacted>");
+
+/** An error safe to log: message and stack with signed URL queries removed. */
+export function redactError(error: unknown) {
+  if (!(error instanceof Error)) return typeof error === "string" ? redactSignedUrls(error) : error;
+  const safe = new Error(redactSignedUrls(error.message));
+  safe.name = error.name;
+  safe.stack = error.stack ? redactSignedUrls(error.stack) : undefined;
+  return safe;
+}

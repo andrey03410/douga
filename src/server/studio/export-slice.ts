@@ -25,6 +25,7 @@ import { studioJobLimits } from "./job-types";
 import { actor, hash, type Db } from "./shared";
 import type { StudioFile } from "./types";
 import { isRemoteFile, remoteFileUrl, remoteSize, type RemoteStudioFile } from "@/server/hibiki/files";
+import { redactError, redactSignedUrls } from "@/server/hibiki/sign";
 
 export interface ExportAsset {
   id: string;
@@ -83,7 +84,7 @@ function ffmpeg(args: string[]) {
     proc.on("close", (code, signal) => {
       clearTimeout(timer);
       if (code === 0) resolve();
-      else reject(new Error(signal ? `ffmpeg killed by ${signal}` : err || `ffmpeg exited ${code}`));
+      else reject(new Error(signal ? `ffmpeg killed by ${signal}` : redactSignedUrls(err) || `ffmpeg exited ${code}`));
     });
   });
 }
@@ -180,7 +181,7 @@ async function placeCut(key: string, input: CutInput): Promise<Cut> {
         absPath(partial),
       ]);
     } catch (error) {
-      console.error("Export slice failed", error);
+      console.error("Export slice failed", redactError(error));
       throw new StudioError("EXPORT_SLICE_FAILED");
     }
     const bytes = (await stat(absPath(partial))).size;
@@ -279,7 +280,7 @@ export async function remoteExportAsset(id: string, url: string, file: RemoteStu
 }
 
 /** A cut of a Hibiki file: ffmpeg reads the signed URL; the result lives only for this export. */
-async function remoteCut(id: string, url: string, slice: MediaSlice & { role: CutRole }, fps: number, temp: string): Promise<ExportAsset> {
+export async function remoteExportCut(id: string, url: string, slice: MediaSlice & { role: CutRole }, fps: number, temp: string): Promise<ExportAsset> {
   const { ext, args } = ENCODE[slice.role];
   const output = path.join(temp, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}${ext}`);
   const start = slice.startFrame / fps;
@@ -287,7 +288,7 @@ async function remoteCut(id: string, url: string, slice: MediaSlice & { role: Cu
   try {
     await ffmpeg(["-y", "-ss", String(start), "-t", String(duration), "-i", url, ...args, output]);
   } catch (error) {
-    console.error("Export slice failed", error);
+    console.error("Export slice failed", redactError(error));
     throw new StudioError("EXPORT_SLICE_FAILED");
   }
   return { id, mime: studioMimeType(output), relativePath: output, absolutePath: output, bytes: (await stat(output)).size };
@@ -342,7 +343,7 @@ export function materializeSlices(input: {
           else {
             await requireHeavy(input.userId);
             temp ??= await mkdtemp(path.join(os.tmpdir(), "douga-export-"));
-            assets.push(await remoteCut(slice.id, url, slice as CutInput["slice"], input.plan.fps, temp));
+            assets.push(await remoteExportCut(slice.id, url, slice as CutInput["slice"], input.plan.fps, temp));
           }
           continue;
         }

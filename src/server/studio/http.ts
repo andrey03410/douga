@@ -8,6 +8,7 @@ import { listArts } from "@/server/arts";
 import { artDto } from "@/lib/art-dto";
 import * as studio from "./index";
 import { actor, owned } from "./shared";
+import { redactError } from "@/server/hibiki/sign";
 import { safeFile, builtin } from "./assets";
 import { ownedStudioMedia, streamStudioFile } from "./http-media";
 import { isStudioMutationOriginAllowed } from "./http-origin";
@@ -40,7 +41,7 @@ export function studioHttpError(error: unknown): Response {
                 : 400;
     return json({ error: code, diagnostics: error.diagnostics }, status);
   }
-  console.error("Studio HTTP failed", error);
+  console.error("Studio HTTP failed", redactError(error));
   return json({ error: "INTERNAL_ERROR" }, 500);
 }
 const page = (url: URL) => ({

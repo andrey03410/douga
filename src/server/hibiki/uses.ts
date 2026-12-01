@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { kanameEnabled } from "@/server/kaname";
 import { StudioError } from "@/server/studio/errors";
 import { hibikiEnabled } from "./config";
+import { redactError } from "./sign";
 import { hibikiClient, hibikiSubject } from "./client";
 import { hibikiUse, usedHibikiBindings } from "./refs";
 import type { HibikiUse } from "./schemas";
@@ -98,7 +99,7 @@ async function syncOnce(userId: string, projectId: string) {
         create: { projectId, userId, pending: true, attempts: 1, lastError: code },
         update: { userId, pending: true, attempts: { increment: 1 }, lastError: code },
       })
-      .catch((e) => console.error("Hibiki use sync bookkeeping failed", e));
+      .catch((e) => console.error("Hibiki use sync bookkeeping failed", redactError(e)));
   }
 }
 
@@ -110,7 +111,7 @@ const kicks = new Set<Promise<void>>();
 function enqueue(userId: string, projectId: string): Promise<void> {
   const next = (queue.get(projectId) ?? Promise.resolve())
     .then(() => syncOnce(userId, projectId))
-    .catch((error) => console.error("Hibiki use sync failed", error));
+    .catch((error) => console.error("Hibiki use sync failed", redactError(error)));
   queue.set(projectId, next);
   void next.then(() => {
     if (queue.get(projectId) === next) queue.delete(projectId);
@@ -139,7 +140,7 @@ export async function flushHibikiUses(userId: string, except?: string) {
 /** Start a resend without waiting for it (links check, every project change). */
 export function kickHibikiUsesFlush(userId: string, except?: string): void {
   if (!hibikiEnabled()) return;
-  const kick = flushHibikiUses(userId, except).catch((error) => console.error("Hibiki use resend failed", error));
+  const kick = flushHibikiUses(userId, except).catch((error) => console.error("Hibiki use resend failed", redactError(error)));
   kicks.add(kick);
   void kick.then(() => kicks.delete(kick));
 }

@@ -2,6 +2,7 @@ import { assertRoom } from "@/server/kaname-usage";
 import { freshUser, kanameEnabled } from "@/server/kaname";
 import "server-only";
 import { queueHibikiUses } from "@/server/hibiki/uses";
+import { redactError } from "@/server/hibiki/sign";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -438,7 +439,7 @@ export async function interactiveManifestResponse(token: string): Promise<Respon
   } catch (error) {
     if (error instanceof StudioError && error.code === "SNAPSHOT_NOT_READY")
       return publicJson({ error: "SNAPSHOT_NOT_READY" }, 409);
-    console.error("Interactive manifest failed", error);
+    console.error("Interactive manifest failed", redactError(error));
     return publicJson({ error: "INTERNAL_ERROR" }, 500);
   }
 }
