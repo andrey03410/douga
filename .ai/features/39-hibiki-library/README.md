@@ -2,11 +2,11 @@
 id: 39
 title: Медиатека Hibiki как источник медиа
 track: product
-stage: review
+stage: merged
 branch: feat/39-hibiki-library
 pr: https://github.com/andrey03410/douga/pull/23
 started: 2026-12-01
-merged:
+merged: 2026-12-01
 ---
 
 # 39. Медиатека Hibiki как источник медиа
@@ -26,8 +26,8 @@ merged:
 - [x] Техника — [tech.md](tech.md)
 - [x] План — [plan.md](plan.md)
 - [x] Реализация и QG — [verify.md](verify.md)
-- [ ] Проверка владельцем — автономный режим, без гейта
-- [ ] Влито
+- [x] Проверка владельцем — автономный режим, без гейта
+- [x] Влито
 
 ## Хвосты
 
