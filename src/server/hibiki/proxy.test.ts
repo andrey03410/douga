@@ -55,4 +55,23 @@ describe("Hibiki media proxy", () => {
     vi.stubEnv("HIBIKI_URL", "");
     expect((await hibikiMediaResponse(req(), userId, { fileId: "fA1" })).status).toBe(404);
   });
+
+  it("passes only media content types and asks Hibiki for unencoded bytes", async () => {
+    fake.addFile("local-login", { fileId: "fSvg", sourceId: "x", data: Buffer.from("<svg/>"), mime: "image/svg+xml", kind: "audio", duration: 1, hasAudio: true });
+    fake.addFile("local-login", { fileId: "fHtml", sourceId: "y", data: Buffer.from("<b>"), mime: "text/html", kind: "audio", duration: 1, hasAudio: true });
+    try {
+      for (const fileId of ["fSvg", "fHtml"]) {
+        const response = await hibikiMediaResponse(req(), userId, { fileId });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe("application/octet-stream");
+      }
+      const audio = await hibikiMediaResponse(req(), userId, { fileId: "fA1" });
+      expect(audio.headers.get("content-type")).toBe("audio/wav");
+      expect(fake.requests.at(-1)!.headers["accept-encoding"]).toBe("identity");
+    } finally {
+      fake.files.delete("fSvg");
+      fake.files.delete("fHtml");
+    }
+  });
 });
+

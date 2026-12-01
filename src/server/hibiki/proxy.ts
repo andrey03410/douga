@@ -8,7 +8,17 @@ const PASS_RESPONSE = ["content-type", "content-length", "content-range", "etag"
 const PASS_STATUS = new Set([200, 206, 304, 403, 404, 416]);
 export const HIBIKI_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
+/** Only playable media and raster images reach the browser under their own type. */
+export function safeMediaType(value: string | null): string {
+  const type = (value ?? "").split(";")[0].trim().toLowerCase();
+  if (/^(audio|video)\/[a-z0-9.+-]+$/.test(type)) return value!.trim();
+  if (/^image\/[a-z0-9.+-]+$/.test(type) && !type.includes("svg")) return value!.trim();
+  return "application/octet-stream";
+}
+
 async function forward(req: Request, url: string, headers: Headers): Promise<Response> {
+  // Byte ranges must address the stored bytes, never a compressed transfer.
+  headers.set("accept-encoding", "identity");
   for (const name of PASS_REQUEST) {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
@@ -28,7 +38,7 @@ async function forward(req: Request, url: string, headers: Headers): Promise<Res
   const out = new Headers({ "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
   for (const name of PASS_RESPONSE) {
     const value = upstream.headers.get(name);
-    if (value) out.set(name, value);
+    if (value) out.set(name, name === "content-type" ? safeMediaType(value) : value);
   }
   const status = PASS_STATUS.has(upstream.status) ? upstream.status : 502;
   const body = req.method === "HEAD" || status === 304 || status >= 400 ? null : upstream.body;
