@@ -2,7 +2,6 @@ import "server-only";
 import { spawn } from "node:child_process";
 import ffmpegPath from "ffmpeg-static";
 import type { AssetBinding, Diagnostic, ResolvedAsset } from "@douga/video";
-import { probeMediaInfo } from "@/lib/audio";
 import { StudioError } from "@/server/studio/errors";
 import type { StudioFile, StudioManifestMode } from "@/server/studio/types";
 import { hibikiEnabled } from "./config";
@@ -168,31 +167,73 @@ function pinnedFromItem(binding: HibikiBinding, item: ConsumerItem | null): Pinn
   };
 }
 
+/** Test seam: hard limit for one probe (HEAD + one ffmpeg read). */
+export const hibikiProbeOptions = { timeoutMs: 15_000 };
+const PROBE_CACHE_LIMIT = 500;
+/** fileId/stream/hash → metadata: the bytes behind a pinned hash never change. */
+const probes = new Map<string, Pinned>();
+
+/** One ffmpeg read of the input header, killed at the deadline. */
+function ffmpegHeader(url: string, deadline: number) {
+  return new Promise<string>((resolve, reject) => {
+    const proc = spawn(ffmpegPath as unknown as string, ["-hide_banner", "-i", url], { stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    const timer = setTimeout(() => proc.kill("SIGKILL"), Math.max(1, deadline - Date.now()));
+    proc.stderr.on("data", (d) => {
+      err = (err + d.toString()).slice(-64_000);
+    });
+    proc.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    proc.on("close", (_code, signal) => {
+      clearTimeout(timer);
+      if (signal === "SIGKILL") reject(new StudioError("HIBIKI_UNAVAILABLE"));
+      else resolve(err);
+    });
+  });
+}
+
 /** Last resort for a file Hibiki keeps but no longer describes (e.g. a replaced visual track). */
 async function probePinned(url: string, binding: HibikiBinding): Promise<Pinned> {
-  const head = await fetch(url, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(5000) }).catch(() => null);
+  const key = `${binding.fileId}/${binding.stream ?? ""}/${binding.hash}`;
+  const cached = probes.get(key);
+  if (cached) {
+    probes.delete(key);
+    probes.set(key, cached);
+    return cached;
+  }
+  const deadline = Date.now() + hibikiProbeOptions.timeoutMs;
+  const head = await fetch(url, {
+    method: "HEAD", cache: "no-store", redirect: "error",
+    headers: { "accept-encoding": "identity" },
+    signal: AbortSignal.timeout(hibikiProbeOptions.timeoutMs),
+  }).catch(() => null);
   if (!head?.ok) throw new StudioError(head && [404, 410].includes(head.status) ? "HIBIKI_SOURCE_MISSING" : "HIBIKI_UNAVAILABLE");
   const etag = head.headers.get("etag")?.replace(/^W\//, "").replace(/"/g, "") ?? "";
-  const info = await probeMediaInfo(url);
-  const output = await new Promise<string>((resolve) => {
-    const proc = spawn(ffmpegPath as unknown as string, ["-i", url], { stdio: ["ignore", "ignore", "pipe"] });
-    let err = "";
-    proc.stderr.on("data", (d) => { err += d.toString(); });
-    proc.on("error", () => resolve(err));
-    proc.on("close", () => resolve(err));
-  });
-  const line = output.split("\n").find((l) => /Stream #.*Video:/.test(l));
-  const size = line && /(?:,|\s)(\d{1,6})x(\d{1,6})(?:[\s,[])/.exec(line);
+  const text = await ffmpegHeader(url, deadline);
+  const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text);
+  const durationSec = m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
+  const streams = text.split("\n").filter((l) => /Stream #\d+/.test(l));
+  const hasAudio = streams.some((l) => /:\s*Audio:/.test(l));
+  const videoLine = streams.find((l) => /:\s*Video:/.test(l) && !l.includes("attached pic"));
+  if (!streams.length) throw new StudioError("HIBIKI_UNAVAILABLE");
+  const size = videoLine && /(?:,|\s)(\d{1,6})x(\d{1,6})(?:[\s,[])/.exec(videoLine);
   const stream = binding.stream !== undefined || !!binding.trackId;
-  return {
-    kind: stream || info.hasVideo ? "video" : "audio",
+  const pinned: Pinned = {
+    kind: stream || videoLine ? "video" : "audio",
     hash: etag,
     mime: head.headers.get("content-type") ?? "application/octet-stream",
     bytes: Number(head.headers.get("content-length") ?? 0),
-    ...(info.durationSec ? { durationSec: info.durationSec } : {}),
-    hasAudio: stream ? false : info.hasAudio,
+    ...(durationSec ? { durationSec } : {}),
+    hasAudio: stream ? false : hasAudio,
     ...(size ? { width: Number(size[1]), height: Number(size[2]) } : {}),
   };
+  if (etag === binding.hash) {
+    probes.set(key, pinned);
+    if (probes.size > PROBE_CACHE_LIMIT) probes.delete(probes.keys().next().value!);
+  }
+  return pinned;
 }
 
 const seconds = (value: number | null | undefined) => {
