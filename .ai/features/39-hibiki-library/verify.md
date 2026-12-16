@@ -88,6 +88,8 @@ FLAC/MP3/MP4 с разметкой как в медиатеке andrey (студ
 
 ## Выпуск (01.12.2026)
 
+> С 16.12.2026 для повторной проверки используй `DEPLOY_HOST=923573.cloud4box.ru` и `HIBIKI_PUBLIC_URL=https://923573.cloud4box.ru:8443`. Ниже указаны адреса на дату выпуска.
+
 - **Ключ:** `link_sites.py douga hibiki` → `enable-site.py douga --activate`. В `/srv/friends/env/douga.env`
   появились `HIBIKI_URL=http://hibiki:8790`, `HIBIKI_SERVICE_TOKEN` (совпадает с `CONSUMER_DOUGA_TOKEN`
   Hibiki), `HIBIKI_PUBLIC_URL=https://zaznast2.fvds.ru:8443`.
