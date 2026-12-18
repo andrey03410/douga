@@ -4,10 +4,10 @@
 
 ## Задачи
 
-- [ ] **1. Остаток.** `storageRemaining`, `assertStorage`, `importBudget`. Тест `kaname.integration.test.ts`: бюджет 25 байт, загрузка 20 байт проходит, 10 байт отклоняется, импорт ограничен остатком, без лимита возвращается `null`.
-- [ ] **2. Контракт и тексты.** `grantSchema.storage`, `SHARED_STORAGE_FULL` в маршрутах и студии.
-- [ ] **3. Кабинет.** `KanameUsage.tsx`.
-- [ ] **4. Знания.** `roles.md`.
+- [x] **1. Остаток.** `storageRemaining`, `assertStorage`, `importBudget`. Тест `kaname.integration.test.ts`: бюджет 25 байт, загрузка 20 байт проходит, 10 байт отклоняется, импорт ограничен остатком, без лимита возвращается `null`.
+- [x] **2. Контракт и тексты.** `grantSchema.storage`, `SHARED_STORAGE_FULL` в маршрутах и студии.
+- [x] **3. Кабинет.** `KanameUsage.tsx`.
+- [x] **4. Знания.** `roles.md`.
 
 ## Живые проверки
 
