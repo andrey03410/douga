@@ -4,7 +4,7 @@ title: Общее хранилище Kaname
 track: product
 stage: review
 branch: feat/40-shared-storage
-pr:
+pr: https://github.com/andrey03410/douga/pull/27
 started: 2026-12-18
 merged:
 ---
@@ -22,7 +22,7 @@ merged:
 - [x] Техника — [tech.md](tech.md)
 - [x] План — [plan.md](plan.md)
 - [x] Реализация и QG — [verify.md](verify.md)
-- [ ] Проверка владельцем — автономный режим
+- [x] Проверка владельцем — автономный режим
 - [ ] Влито
 
 ## Хвосты
