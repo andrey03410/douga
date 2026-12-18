@@ -2,6 +2,7 @@ import { studioProtectionMessage } from "@/lib/studio-protection";
 import { NextResponse } from "next/server";
 import { userOr401, permissionOr403, badRequest, tooLarge, serverError } from "@/lib/api";
 import { formatBytes, quotasFor } from "@/lib/domain/permissions";
+import { SHARED_STORAGE_FULL } from "@/server/kaname";
 import { artDto as serialize } from "@/lib/art-dto";
 import { listArts, createArt, deleteArts, MAX_BULK_DELETE } from "@/server/arts";
 
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
   const maxPoolBytes = quotasFor(auth.user.role).maxPoolBytes;
   const quotaMsg =
     maxPoolBytes === null
-      ? ""
+      ? SHARED_STORAGE_FULL
       : `Превышена квота пула медиа (${formatBytes(maxPoolBytes)}). Удалите лишнее в личном кабинете`;
 
   const contentLength = Number(req.headers.get("content-length") ?? 0);

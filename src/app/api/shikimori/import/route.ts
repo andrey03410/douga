@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { permissionOr403, badRequest } from "@/lib/api";
 import { quotasFor } from "@/lib/domain/permissions";
+import { SHARED_STORAGE_FULL, kanameEnabled } from "@/server/kaname";
 import { importPoster } from "@/server/shikimori";
 
 export async function POST(req: Request) {
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
     const msg = (e as Error).message;
     if (msg === "BAD_IMAGE_PATH") return badRequest("Недопустимый адрес постера");
     if (msg === "POOL_QUOTA")
-      return badRequest("Не влезает в квоту пула — освободите место в личном кабинете");
+      return badRequest(kanameEnabled() ? SHARED_STORAGE_FULL : "Не влезает в квоту пула — освободите место в личном кабинете");
     if (msg === "POSTER_FETCH_FAILED") return badRequest("Не удалось скачать постер из Shikimori");
     throw e;
   }

@@ -140,6 +140,9 @@ export async function createArt(userId: string, input: CreateArtInput) {
   // Quota claim happens in one transaction with the row insert (sizeBytes is
   // set immediately), so two concurrent uploads can't both fit into the last
   // free megabytes.
+  // Ask Kaname once before the write lock: it may wait for the other sites,
+  // and the check inside the transaction then gets a fresh answer at once.
+  if (kanameEnabled()) await freshUser(userId);
   const art = await prisma.$transaction(async (tx) => {
     await assertStorage(userId, tx, input.data.length);
     const max = input.maxPoolBytes ?? null;
@@ -229,6 +232,7 @@ export async function createArtFromFile(
     path.basename(input.fileName, path.extname(input.fileName)).trim() ||
     null;
 
+  if (kanameEnabled()) await freshUser(userId); // see createArt
   const art = await prisma.$transaction(async (tx) => {
     await assertStorage(userId, tx, sizeBytes);
     const max = input.maxPoolBytes ?? null;

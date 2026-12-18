@@ -14,7 +14,12 @@ export function kanameEnv(key: string) {
 export function localIdentityId(issuer: string, subject: string) {
   return "k_" + createHash("sha256").update(JSON.stringify([issuer, subject])).digest("hex");
 }
-const limit = z.number().int().nonnegative().safe().nullable();
+const bytes = z.number().int().nonnegative().safe();
+const limit = bytes.nullable();
+/** Kaname 06: one storage pool for all sites; limits.storageBytes is the pool minus the other sites. */
+const sharedStorage = z.object({
+  poolBytes: limit, usedBytes: bytes, byService: z.record(z.string(), bytes), unreported: z.array(z.string()),
+});
 const grantSchema = z.object({
   subject: z.string().min(1),
   login: z.string().min(1),
@@ -22,6 +27,7 @@ const grantSchema = z.object({
   role: z.enum(["user", "admin", "overlord"]),
   permissions: z.object({ heavy: z.boolean(), html: z.boolean() }),
   limits: z.object({ projects: limit, publications: limit, storageBytes: limit }),
+  storage: sharedStorage.optional(),
 });
 export type Grant = z.infer<typeof grantSchema>;
 export async function fetchGrant(subject: string): Promise<Grant> {
@@ -83,6 +89,8 @@ export async function recordActivity(userId: string) {
     where: { userId_day: { userId, day } }, create: { userId, day, lastActiveAt: now }, update: { lastActiveAt: now },
   });
 }
+/** User-facing text for POOL_QUOTA when the shared Kaname pool is full. */
+export const SHARED_STORAGE_FULL = "Недостаточно места в общем хранилище. Освободите место в любом сервисе.";
 export function reportAuthorized(header: string | null) {
   const secret = process.env.KANAME_REPORT_TOKEN;
   if (!kanameEnabled() || !secret || secret === process.env.KANAME_SERVICE_TOKEN || !header) return false;

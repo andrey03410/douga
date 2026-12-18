@@ -1,4 +1,4 @@
-import { requireHeavy } from "@/server/kaname";
+import { SHARED_STORAGE_FULL, kanameEnabled, requireHeavy } from "@/server/kaname";
 import "server-only";
 import path from "node:path";
 import { rm } from "node:fs/promises";
@@ -174,7 +174,7 @@ async function runDownload(jobId: string, maxPoolBytes: number | null): Promise<
     const message =
       e.human ??
       (e.message === "POOL_QUOTA"
-        ? "Файл не влез в квоту пула — освободите место в личном кабинете"
+        ? kanameEnabled() ? SHARED_STORAGE_FULL : "Файл не влез в квоту пула — освободите место в личном кабинете"
         : describeDownloadError(e.stderr ?? e.message ?? ""));
     const fresh = await prisma.downloadJob.findUnique({ where: { id: jobId } });
     if (fresh?.status !== "canceled") {

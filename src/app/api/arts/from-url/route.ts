@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { permissionOr403, badRequest, tooLarge, serverError } from "@/lib/api";
 import { formatBytes, quotasFor } from "@/lib/domain/permissions";
+import { SHARED_STORAGE_FULL } from "@/server/kaname";
 import { artDto } from "@/lib/art-dto";
 import { importImageFromUrl, MAX_IMAGE_BYTES } from "@/server/media-url";
 
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
     if (msg === "POOL_QUOTA")
       return tooLarge(
         maxPoolBytes === null
-          ? "Не влезает в пул медиа"
+          ? SHARED_STORAGE_FULL
           : `Превышена квота пула медиа (${formatBytes(maxPoolBytes)}). Удалите лишнее в личном кабинете`,
       );
     return serverError(e);
