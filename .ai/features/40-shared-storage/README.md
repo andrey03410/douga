@@ -2,11 +2,11 @@
 id: 40
 title: Общее хранилище Kaname
 track: product
-stage: review
+stage: merged
 branch: feat/40-shared-storage
 pr: https://github.com/andrey03410/douga/pull/27
 started: 2026-12-18
-merged:
+merged: 2026-12-18
 ---
 
 # 40. Общее хранилище Kaname
@@ -23,7 +23,7 @@ merged:
 - [x] План — [plan.md](plan.md)
 - [x] Реализация и QG — [verify.md](verify.md)
 - [x] Проверка владельцем — автономный режим
-- [ ] Влито
+- [x] Влито
 
 ## Хвосты
 
