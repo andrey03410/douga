@@ -28,7 +28,7 @@ export async function importBudget(userId: string, db: Db = prisma, bytes = 0) {
     (await db.art.aggregate({ where: { userId }, _sum: { sizeBytes: true } }))
       ._sum.sizeBytes ?? 0;
   // The shared Kaname pool also caps imports, so a download stops at what fits.
-  const shared = await storageRemaining(userId, db);
+  const shared = await storageRemaining(userId, db, user.grant);
   const local = max === null ? studioJobLimits.maxOutputBytes : max - used;
   const remaining = shared === null ? local : Math.min(local, shared);
   if (remaining <= 0 || bytes > remaining) throw new StudioError("POOL_QUOTA");

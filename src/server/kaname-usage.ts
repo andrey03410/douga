@@ -4,7 +4,7 @@ import path from "node:path";
 import { prisma } from "@/lib/db";
 import { absPath } from "@/lib/storage";
 import type { Prisma } from "@/generated/prisma/client";
-import { effectiveLimit, freshUser, kanameEnabled, kanameEnv } from "./kaname";
+import { effectiveLimit, freshUser, kanameEnabled, kanameEnv, type Grant } from "./kaname";
 import { StudioError } from "./studio/errors";
 
 type Db = Prisma.TransactionClient;
@@ -46,9 +46,9 @@ export async function storedBytes(userId: string, db: Db = prisma) {
  * Bytes Douga may still write for the user, or null without a cap. Kaname sends
  * the shared pool minus the other sites, so this keeps the whole pool in bounds.
  */
-export async function storageRemaining(userId: string, db: Db = prisma) {
+export async function storageRemaining(userId: string, db: Db = prisma, known?: Grant) {
   if (!kanameEnabled()) return null;
-  const { grant } = await freshUser(userId, db);
+  const grant = known ?? (await freshUser(userId, db)).grant;
   const max = effectiveLimit(grant!, "storageBytes");
   if (max === null) return null;
   const reservations = await db.art.aggregate({ where: { userId, filePath: "" }, _sum: { sizeBytes: true } });
