@@ -42,14 +42,21 @@ export async function storedBytes(userId: string, db: Db = prisma) {
     )`;
   return bytes + Number(payload.bytes);
 }
-export async function assertStorage(userId: string, db: Db, additional = 0) {
-  if (!kanameEnabled()) return;
+/**
+ * Bytes Douga may still write for the user, or null without a cap. Kaname sends
+ * the shared pool minus the other sites, so this keeps the whole pool in bounds.
+ */
+export async function storageRemaining(userId: string, db: Db = prisma) {
+  if (!kanameEnabled()) return null;
   const { grant } = await freshUser(userId, db);
   const max = effectiveLimit(grant!, "storageBytes");
-  if (max === null) return;
+  if (max === null) return null;
   const reservations = await db.art.aggregate({ where: { userId, filePath: "" }, _sum: { sizeBytes: true } });
-  if ((await storedBytes(userId, db)) + (reservations._sum.sizeBytes ?? 0) + additional > max)
-    throw new StudioError("POOL_QUOTA");
+  return max - (await storedBytes(userId, db)) - (reservations._sum.sizeBytes ?? 0);
+}
+export async function assertStorage(userId: string, db: Db, additional = 0) {
+  const remaining = await storageRemaining(userId, db);
+  if (remaining !== null && additional > remaining) throw new StudioError("POOL_QUOTA");
 }
 export async function publicationCount(userId: string, db: Db) {
   return await db.studioPublication.count({ where: { userId } }) +

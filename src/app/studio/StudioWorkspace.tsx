@@ -46,7 +46,7 @@ type Page<T> = { items: T[]; nextCursor: string | null };
 const ERROR_TEXT: Record<string, string> = {
   FORBIDDEN: "Для этой операции нужны права на серверную обработку. Ролик можно смотреть по опубликованной ссылке.",
   PUBLICATION_LIMIT: "Достигнут лимит публикаций. Снимите одну ссылку в кабинете.",
-  POOL_QUOTA: "Закончилось место в Douga.",
+  POOL_QUOTA: "Закончилось место в общем хранилище. Освободите место в любом сервисе.",
   EXPORT_TOO_LARGE:
     "Файл .html вышел бы больше 400 МБ. Сократите ролик или сделайте MP4-рендер.",
   EXPORT_QUOTA_EXCEEDED:

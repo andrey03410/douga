@@ -86,3 +86,35 @@ it("enforces the same live identity, limits and moderation across project, publi
   const queued = await prisma.studioJob.create({ data: { userId: user, kind: "still", inputJson: "{}", engineId: "fixture" } });
   expect(await runStudioWorkerOnce({ jobId: queued.id })).toMatchObject({ status: "failed", error: "FORBIDDEN" });
 }, 60_000);
+
+it("caps uploads and imports at what the shared Kaname pool leaves for Douga", async () => {
+  vi.stubEnv("KANAME_ENABLED", "1");
+  vi.stubEnv("KANAME_URL", "http://kaname.fixture");
+  vi.stubEnv("KANAME_SERVICE_TOKEN", "service");
+  vi.stubEnv("KANAME_OWNER_SUBJECT", "owner");
+  vi.stubEnv("KANAME_OIDC_ISSUER", "https://id.fixture/"+randomUUID());
+  // Kaname 06 sends the pool minus the other sites as limits.storageBytes.
+  let siteBudget: number | null = 5_000_000_000;
+  vi.stubGlobal("fetch", vi.fn(async (u: URL) => {
+    const subject = u.pathname.split("/").at(-1)!;
+    return Response.json({ subject, login: "pool-" + subject, service: "douga", role: "user", permissions: { html: true, heavy: false },
+      limits: { storageBytes: siteBudget, projects: 3, publications: 2 },
+      storage: { poolBytes: siteBudget === null ? null : 5_000_000_000, usedBytes: 0, byService: {}, unreported: [] } });
+  }));
+  const { storageRemaining } = await import("@/server/kaname-usage");
+  const { importBudget } = await import("@/server/studio/imports");
+  const { studioJobLimits } = await import("@/server/studio/job-types");
+  const user = await bindIdentity("pool-" + randomUUID()); actors.push(user);
+  const stored = (await storageRemaining(user))!;
+  expect(stored).toBe(5_000_000_000);
+  siteBudget = 25;
+  expect(await storageRemaining(user)).toBe(25);
+  expect(await importBudget(user)).toBe(Math.min(25, studioJobLimits.maxOutputBytes));
+  await expect(importBudget(user, prisma, 26)).rejects.toThrow("POOL_QUOTA");
+  await createArt(user, { fileName: "fits.png", data: Buffer.alloc(20) });
+  await expect(createArt(user, { fileName: "over.png", data: Buffer.alloc(10) })).rejects.toThrow("POOL_QUOTA");
+  expect(await storageRemaining(user)).toBe(5);
+  siteBudget = null;
+  expect(await storageRemaining(user)).toBeNull();
+  expect(await importBudget(user)).toBe(studioJobLimits.maxOutputBytes);
+}, 60_000);
